@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PT Mail Relay Bridge</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --surface: #1e293b;
+    --surface-2: #0b1220;
+    --border: #334155;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --primary: #3b82f6;
+    --primary-hover: #2563eb;
+    --ok: #22c55e;
+    --warn: #f59e0b;
+    --err: #ef4444;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .wrap {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    padding: 12px;
+    gap: 10px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .title-block h1 {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+  }
+  .meta-line {
+    margin-top: 3px;
+    font-size: 11px;
+    color: var(--muted);
+    font-family: var(--mono);
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    white-space: nowrap;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  .badge.ok { color: #86efac; border-color: rgba(34, 197, 94, 0.45); }
+  .badge.ok .dot { background: var(--ok); }
+  .badge.warn { color: #fde68a; border-color: rgba(245, 158, 11, 0.45); }
+  .badge.warn .dot { background: var(--warn); }
+  .badge.err { color: #fca5a5; border-color: rgba(239, 68, 68, 0.45); }
+  .badge.err .dot { background: var(--err); }
+
+  .form-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .field label {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    margin-bottom: 3px;
+  }
+  .input-row {
+    display: flex;
+    gap: 6px;
+  }
+  input[type="text"], input[type="password"] {
+    width: 100%;
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-size: 12px;
+    font-family: var(--mono);
+    outline: none;
+  }
+  input[type="text"]:focus, input[type="password"]:focus {
+    border-color: var(--primary);
+  }
+  .opts-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .btn-row {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  button {
+    border: 1px solid var(--border);
+    background: var(--surface-2);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.12s ease;
+  }
+  button:hover:not(:disabled) { background: #273549; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  button.primary {
+    background: var(--primary);
+    border-color: var(--primary);
+    color: #fff;
+  }
+  button.primary:hover:not(:disabled) { background: var(--primary-hover); }
+  button.danger {
+    background: rgba(239, 68, 68, 0.16);
+    border-color: rgba(239, 68, 68, 0.45);
+    color: #fecaca;
+  }
+  button.danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.28); }
+  button.small { padding: 5px 8px; font-size: 11px; white-space: nowrap; }
+
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .metric {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+  .metric-label { font-size: 11px; color: var(--muted); }
+  .metric-val { font-size: 16px; font-weight: 700; font-family: var(--mono); }
+  .metric-val.ok { color: #86efac; }
+  .metric-val.err { color: #fca5a5; }
+
+  .log-card {
+    flex: 1 1 auto;
+    min-height: 150px;
+    display: flex;
+    flex-direction: column;
+    padding: 8px 10px;
+  }
+  .log-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  .log-box {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-family: var(--mono);
+    font-size: 11px;
+    line-height: 1.45;
+  }
+  .log-line { word-break: break-word; margin-bottom: 2px; }
+  .log-ts { color: #64748b; }
+  .tag-IN { color: #60a5fa; font-weight: 700; }
+  .tag-OUT { color: #4ade80; font-weight: 700; }
+  .tag-SYS { color: #c084fc; font-weight: 700; }
+  .tag-WARN { color: #fbbf24; font-weight: 700; }
+  .tag-ERR { color: #f87171; font-weight: 700; }
+</style>
+</head>
+<body onload="waitForPtApi();">
+<div class="wrap">
+  <div class="card header">
+    <div class="title-block">
+      <h1>PT Mail Relay Bridge</h1>
+      <div class="meta-line" id="pt-meta-line">Menunggu API Packet Tracer...</div>
+      <div class="meta-line" id="srv-meta-line">SRV-MAIL: -</div>
+    </div>
+    <span class="badge" id="status-badge">
+      <span class="dot"></span>
+      <span id="status-text">Terputus</span>
+    </span>
+  </div>
+
+  <div class="card form-grid">
+    <div class="field">
+      <label for="ws-url">WebSocket Server URL</label>
+      <input type="text" id="ws-url" value="wss://pkt-mail.fazrilsh.com/ws/pt" spellcheck="false">
+    </div>
+    <div class="field">
+      <label for="ws-token">PT_BRIDGE_TOKEN</label>
+      <div class="input-row">
+        <input type="password" id="ws-token" placeholder="Masukkan token bridge server..." spellcheck="false">
+        <button type="button" class="small" id="btn-toggle-token">Tampilkan</button>
+      </div>
+    </div>
+    <div class="opts-row">
+      <label class="check">
+        <input type="checkbox" id="chk-autoconnect" checked>
+        <span>Auto-reconnect jika terputus</span>
+      </label>
+    </div>
+    <div class="btn-row">
+      <button type="button" class="primary" id="btn-connect" disabled>Hubungkan</button>
+      <button type="button" id="btn-selftest" disabled>Cek Topologi PT</button>
+      <button type="button" id="btn-clear-log">Bersihkan Log</button>
+    </div>
+  </div>
+
+  <div class="metrics">
+    <div class="metric">
+      <span class="metric-label">Perintah</span>
+      <span class="metric-val" id="cnt-cmd">0</span>
+    </div>
+    <div class="metric">
+      <span class="metric-label">Sukses</span>
+      <span class="metric-val ok" id="cnt-ok">0</span>
+    </div>
+    <div class="metric">
+      <span class="metric-label">Gagal</span>
+      <span class="metric-val err" id="cnt-err">0</span>
+    </div>
+  </div>
+
+  <div class="card log-card">
+    <div class="log-head">
+      <span>Live Bridge Log (maks. 100 baris)</span>
+      <span id="backoff-hint"></span>
+    </div>
+    <div class="log-box" id="log-box"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var DEFAULT_WS_URL = "wss://pkt-mail.fazrilsh.com/ws/pt";
+  var KEY_URL = "bridge_url";
+  var KEY_TOKEN = "bridge_token";
+  var KEY_AUTO = "bridge_autoconnect";
+  var BACKOFF_STEPS = [1500, 3000, 5000, 10000];
+  var MAX_LOGS = 100;
+
+  var apiReady = false;
+  var ws = null;
+  var manualDisconnect = false;
+  var reconnectTimer = null;
+  var heartbeatTimer = null;
+  var backoffIdx = 0;
+  var helloSentWithFile = false;
+
+  var stats = { cmd: 0, ok: 0, err: 0 };
+  var currentMeta = {
+    pt_version: "",
+    file_name: "",
+    device_count: 0,
+    mail_server_name: "",
+    mail_account_count: 0
+  };
+
+  var elUrl = document.getElementById("ws-url");
+  var elToken = document.getElementById("ws-token");
+  var elAuto = document.getElementById("chk-autoconnect");
+  var elBtnConnect = document.getElementById("btn-connect");
+  var elBtnSelfTest = document.getElementById("btn-selftest");
+  var elBtnToggleToken = document.getElementById("btn-toggle-token");
+  var elBtnClearLog = document.getElementById("btn-clear-log");
+  var elBadge = document.getElementById("status-badge");
+  var elStatusText = document.getElementById("status-text");
+  var elPtMeta = document.getElementById("pt-meta-line");
+  var elSrvMeta = document.getElementById("srv-meta-line");
+  var elLogBox = document.getElementById("log-box");
+  var elBackoffHint = document.getElementById("backoff-hint");
+  var elCntCmd = document.getElementById("cnt-cmd");
+  var elCntOk = document.getElementById("cnt-ok");
+  var elCntErr = document.getElementById("cnt-err");
+
+  function pad2(n) {
+    return n < 10 ? "0" + n : String(n);
+  }
+
+  function nowStamp() {
+    var d = new Date();
+    return pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds());
+  }
+
+  function appendLog(tag, message) {
+    var line = document.createElement("div");
+    line.className = "log-line";
+
+    var ts = document.createElement("span");
+    ts.className = "log-ts";
+    ts.textContent = "[" + nowStamp() + "] ";
+
+    var tg = document.createElement("span");
+    tg.className = "tag-" + tag;
+    tg.textContent = "[" + tag + "] ";
+
+    var msg = document.createElement("span");
+    msg.textContent = String(message || "");
+
+    line.appendChild(ts);
+    line.appendChild(tg);
+    line.appendChild(msg);
+    elLogBox.appendChild(line);
+
+    while (elLogBox.childNodes.length > MAX_LOGS) {
+      elLogBox.removeChild(elLogBox.firstChild);
+    }
+    elLogBox.scrollTop = elLogBox.scrollHeight;
+  }
+
+  function setStatus(state, text) {
+    elBadge.className = "badge" + (state ? " " + state : "");
+    elStatusText.textContent = text;
+    if (state === "ok" || state === "warn") {
+      elBtnConnect.textContent = "Putuskan";
+      elBtnConnect.className = "danger";
+    } else {
+      elBtnConnect.textContent = "Hubungkan";
+      elBtnConnect.className = "primary";
+    }
+  }
+
+  function updateCounters() {
+    elCntCmd.textContent = String(stats.cmd);
+    elCntOk.textContent = String(stats.ok);
+    elCntErr.textContent = String(stats.err);
+  }
+
+  function buildWsUrl(rawUrl, token) {
+    var base = String(rawUrl || "").trim();
+    if (!base) {
+      return "";
+    }
+    var tok = String(token || "").trim();
+    if (!tok) {
+      return base;
+    }
+    var sep = base.indexOf("?") === -1 ? "?" : "&";
+    return base + sep + "token=" + encodeURIComponent(tok);
+  }
+
+  async function saveConfig() {
+    if (!apiReady || typeof window.$putData !== "function") {
+      return;
+    }
+    try {
+      await window.$putData(KEY_URL, elUrl.value.trim() || DEFAULT_WS_URL);
+      await window.$putData(KEY_TOKEN, elToken.value);
+      await window.$putData(KEY_AUTO, elAuto.checked ? "1" : "0");
+    } catch (e) {
+      appendLog("WARN", "Gagal menyimpan config Data Store: " + (e && e.message ? e.message : e));
+    }
+  }
+
+  async function loadConfig() {
+    try {
+      var savedUrl = await window.$getData(KEY_URL);
+      var savedToken = await window.$getData(KEY_TOKEN);
+      var savedAuto = await window.$getData(KEY_AUTO);
+      if (savedUrl) {
+        elUrl.value = savedUrl;
+      }
+      if (savedToken !== null && savedToken !== undefined) {
+        elToken.value = savedToken;
+      }
+      if (savedAuto !== null && savedAuto !== undefined) {
+        elAuto.checked = savedAuto !== "0";
+      }
+    } catch (e) {
+      appendLog("WARN", "Gagal membaca config Data Store: " + (e && e.message ? e.message : e));
+    }
+  }
+
+  function stopHeartbeat() {
+    if (heartbeatTimer !== null) {
+      clearInterval(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+  }
+
+  function startHeartbeat() {
+    stopHeartbeat();
+    heartbeatTimer = setInterval(function () {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        try {
+          ws.send(JSON.stringify({ type: "pong" }));
+        } catch (e) {
+          // Close handler will handle reconnect
+        }
+      }
+    }, 25000);
+  }
+
+  function clearReconnectTimer() {
+    if (reconnectTimer !== null) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    elBackoffHint.textContent = "";
+  }
+
+  function scheduleReconnect() {
+    if (manualDisconnect || !elAuto.checked) {
+      return;
+    }
+    clearReconnectTimer();
+    var delay = BACKOFF_STEPS[Math.min(backoffIdx, BACKOFF_STEPS.length - 1)];
+    if (backoffIdx < BACKOFF_STEPS.length - 1) {
+      backoffIdx += 1;
+    }
+    elBackoffHint.textContent = "Reconnect dlm " + (delay / 1000).toFixed(1) + "s";
+    appendLog("SYS", "Menjadwalkan reconnect dalam " + (delay / 1000).toFixed(1) + " detik...");
+    reconnectTimer = setTimeout(function () {
+      reconnectTimer = null;
+      connectSocket();
+    }, delay);
+  }
+
+  function sendHello() {
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    var frame = {
+      type: "hello",
+      pt_version: currentMeta.pt_version || "",
+      file_name: currentMeta.file_name || ""
+    };
+    ws.send(JSON.stringify(frame));
+    if (currentMeta.file_name) {
+      helloSentWithFile = true;
+    }
+    appendLog("OUT", "hello (PT=" + (frame.pt_version || "-") + ", file=" + (frame.file_name || "-") + ")");
+  }
+
+  function connectSocket() {
+    if (!apiReady) {
+      appendLog("ERR", "API Script Engine belum siap.");
+      return;
+    }
+    clearReconnectTimer();
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+      return;
+    }
+
+    var targetUrl = buildWsUrl(elUrl.value, elToken.value);
+    if (!targetUrl) {
+      appendLog("ERR", "WebSocket Server URL wajib diisi.");
+      setStatus("err", "URL Kosong");
+      return;
+    }
+
+    manualDisconnect = false;
+    helloSentWithFile = false;
+    saveConfig();
+    setStatus("warn", "Menghubungkan...");
+    appendLog("SYS", "Menghubungkan ke " + elUrl.value.trim() + " ...");
+
+    try {
+      ws = new WebSocket(targetUrl);
+    } catch (e) {
+      ws = null;
+      setStatus("err", "Gagal Konek");
+      appendLog("ERR", "WebSocket constructor error: " + (e && e.message ? e.message : e));
+      scheduleReconnect();
+      return;
+    }
+
+    ws.onopen = function () {
+      backoffIdx = 0;
+      clearReconnectTimer();
+      setStatus("ok", "Terhubung");
+      appendLog("SYS", "WebSocket terhubung ke Go Relay Server.");
+      sendHello();
+      startHeartbeat();
+      window.$se("requestMeta");
+    };
+
+    ws.onmessage = function (ev) {
+      var raw = String(ev.data || "");
+      var summary = raw;
+      try {
+        var parsed = JSON.parse(raw);
+        if (parsed && parsed.action) {
+          summary = parsed.action + " device=" + (parsed.device || "-") +
+            (parsed.email ? " email=" + parsed.email : "") +
+            (parsed.to ? " -> " + parsed.to : "") +
+            " [" + (parsed.request_id || "") + "]";
+        }
+      } catch (e) {
+        // Keep raw preview
+      }
+      stats.cmd += 1;
+      updateCounters();
+      appendLog("IN", summary);
+      window.$se("onBridgeCommand", raw);
+    };
+
+    ws.onerror = function () {
+      appendLog("ERR", "Koneksi WebSocket mengalami error (periksa URL/token/jaringan).");
+    };
+
+    ws.onclose = function (ev) {
+      stopHeartbeat();
+      ws = null;
+      var code = ev && ev.code ? ev.code : 0;
+      var reason = ev && ev.reason ? (" (" + ev.reason + ")") : "";
+      appendLog("WARN", "WebSocket terputus (code=" + code + ")" + reason);
+      if (manualDisconnect) {
+        setStatus("", "Terputus");
+      } else {
+        setStatus("err", "Terputus");
+        scheduleReconnect();
+      }
+    };
+  }
+
+  function disconnectSocket() {
+    manualDisconnect = true;
+    clearReconnectTimer();
+    stopHeartbeat();
+    if (ws) {
+      try {
+        ws.close(1000, "Diputuskan manual dari PT Bridge");
+      } catch (e) {
+        ws = null;
+      }
+    }
+    setStatus("", "Terputus");
+    appendLog("SYS", "Koneksi diputuskan oleh operator.");
+  }
+
+  window.onPtResult = function (resObj) {
+    if (!resObj) {
+      return;
+    }
+    if (resObj.type !== "pong") {
+      if (resObj.ok) {
+        stats.ok += 1;
+        var extra = Array.isArray(resObj.mails) ? (" mails=" + resObj.mails.length) : "";
+        appendLog("OUT", "OK " + (resObj.device || "-") +
+          (resObj.device_ip ? " (" + resObj.device_ip + ")" : "") +
+          extra + " [" + (resObj.request_id || "") + "]");
+      } else {
+        stats.err += 1;
+        appendLog("ERR", "FAIL " + (resObj.device || "-") + ": " +
+          (resObj.error || "Unknown error") + " [" + (resObj.request_id || "") + "]");
+      }
+      updateCounters();
+    }
+
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      try {
+        ws.send(JSON.stringify(resObj));
+      } catch (e) {
+        appendLog("ERR", "Gagal mengirim hasil ke WebSocket: " + (e && e.message ? e.message : e));
+      }
+    } else {
+      appendLog("WARN", "Hasil tidak terkirim karena WebSocket sedang offline.");
+    }
+  };
+
+  window.onPtMeta = function (meta) {
+    if (!meta) {
+      return;
+    }
+    currentMeta = meta;
+    elPtMeta.textContent = "PT " + (meta.pt_version || "?") +
+      " | File: " + (meta.file_name || "(belum disimpan)") +
+      " | Devices: " + (meta.device_count || 0);
+    elSrvMeta.textContent = meta.mail_server_name
+      ? ("Mail Server: " + meta.mail_server_name + " (" + (meta.mail_account_count || 0) + " akun)")
+      : "Mail Server: tidak ditemukan di topologi aktif";
+
+    if (ws && ws.readyState === WebSocket.OPEN && !helloSentWithFile && meta.file_name) {
+      sendHello();
+    }
+  };
+
+  window.onPtLog = function (entry) {
+    if (!entry) {
+      return;
+    }
+    appendLog(entry.level || "SYS", entry.message || "");
+  };
+
+  elBtnToggleToken.addEventListener("click", function () {
+    if (elToken.type === "password") {
+      elToken.type = "text";
+      elBtnToggleToken.textContent = "Sembunyikan";
+    } else {
+      elToken.type = "password";
+      elBtnToggleToken.textContent = "Tampilkan";
+    }
+  });
+
+  elBtnConnect.addEventListener("click", function () {
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+      disconnectSocket();
+    } else {
+      connectSocket();
+    }
+  });
+
+  elBtnSelfTest.addEventListener("click", function () {
+    if (!apiReady) {
+      return;
+    }
+    window.$se("runSelfTest");
+  });
+
+  elBtnClearLog.addEventListener("click", function () {
+    elLogBox.innerHTML = "";
+  });
+
+  elUrl.addEventListener("change", saveConfig);
+  elToken.addEventListener("change", saveConfig);
+  elAuto.addEventListener("change", saveConfig);
+
+  async function initWhenApiReady() {
+    apiReady = true;
+    elBtnConnect.disabled = false;
+    elBtnSelfTest.disabled = false;
+    await loadConfig();
+    appendLog("SYS", "PT WebView API siap.");
+    window.$se("requestMeta");
+
+    if (elAuto.checked && elUrl.value.trim() && elToken.value.trim()) {
+      appendLog("SYS", "Auto-connect aktif dengan token tersimpan...");
+      connectSocket();
+    } else if (!elToken.value.trim()) {
+      appendLog("SYS", "Isi PT_BRIDGE_TOKEN lalu klik Hubungkan.");
+    }
+  }
+
+  window.waitForPtApi = function () {
+    var timer = setInterval(function () {
+      if (typeof window.$se === "function" && typeof window.$putData === "function") {
+        clearInterval(timer);
+        initWhenApiReady();
+      }
+    }, 100);
+  };
+}());
+</script>
+</body>
+</html>

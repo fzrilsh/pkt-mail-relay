@@ -40,11 +40,16 @@ Web relay server berbasis **Go + WebSocket** untuk presentasi interaktif Cisco P
 docker compose pull pkt-mail-relay && docker compose up -d pkt-mail-relay cloudflared
 ```
 
+## Memasang Bridge di Cisco Packet Tracer 8.2.2
+
+Panduan lengkap pemasangan **PT Script Module** (`pt-bridge/main.js` + `pt-bridge/bridge.html`) agar Cisco Packet Tracer terhubung ke `wss://pkt-mail.fazrilsh.com/ws/pt` tersedia di [pt-bridge/README.md](pt-bridge/README.md).
+
 ## Menjalankan & Tes Lokal
 
 ```bash
 go mod tidy
 go test -v -race ./...
+node --test pt-bridge/main_test.mjs
 cp .env.example .env
 docker compose up --build
 ```
