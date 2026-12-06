@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"crypto/rand"
 	"crypto/subtle"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/fzrilsh/pkt-mail-relay/internal/catalog"
 	"github.com/fzrilsh/pkt-mail-relay/internal/protocol"
 	"github.com/fzrilsh/pkt-mail-relay/internal/relay"
 	"github.com/gorilla/websocket"
@@ -191,6 +194,7 @@ func (s *Server) handleEventsWS(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListSlots(w http.ResponseWriter, r *http.Request) {
+	s.ensureClientIDCookie(w, r)
 	slots, conn, info := s.hub.ListSlots()
 	writeJSON(w, http.StatusOK, map[string]any{
 		"pt_connected": conn,
@@ -228,7 +232,9 @@ func (s *Server) handleClaimSlot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	view, token, mails, err := s.hub.ClaimSlot(r.Context(), req.DeviceID, req.Name, req.Email, req.Password)
+	clientID := s.ensureClientIDCookie(w, r)
+	existingToken := readSessionToken(r)
+	view, token, mails, err := s.hub.ClaimSlotForClient(r.Context(), clientID, existingToken, req.DeviceID, req.Name, req.Email, req.Password)
 	if err != nil {
 		writeRelayError(w, err)
 		return
@@ -244,16 +250,24 @@ func (s *Server) handleClaimSlot(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 	token := readSessionToken(r)
-	if token == "" {
-		writeError(w, http.StatusUnauthorized, "session token tidak ditemukan")
-		return
+	if token != "" {
+		if got, spec, ok := s.hub.GetSession(token); ok {
+			writeSessionJSON(w, got, spec)
+			return
+		}
 	}
-	sess, spec, ok := s.hub.GetSession(token)
-	if !ok {
-		writeError(w, http.StatusUnauthorized, "sesi tidak valid atau sudah berakhir")
-		return
+	if clientID := readClientID(r); clientID != "" {
+		if got, spec, ok := s.hub.GetSessionByClient(clientID); ok {
+			writeSessionJSON(w, got, spec)
+			return
+		}
 	}
+	writeError(w, http.StatusUnauthorized, "sesi tidak valid atau sudah berakhir")
+}
+
+func writeSessionJSON(w http.ResponseWriter, sess *relay.Session, spec catalog.DeviceSpec) {
 	writeJSON(w, http.StatusOK, map[string]any{
+		"session_token": sess.Token,
 		"slot": relay.SlotView{
 			DeviceSpec: spec,
 			Status:     "claimed",
@@ -373,6 +387,37 @@ func readSessionToken(r *http.Request) string {
 	return extractBearer(r.Header.Get("Authorization"))
 }
 
+const clientCookieName = "pkt_client_id"
+
+func readClientID(r *http.Request) string {
+	c, err := r.Cookie(clientCookieName)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(c.Value)
+}
+
+func (s *Server) ensureClientIDCookie(w http.ResponseWriter, r *http.Request) string {
+	if id := readClientID(r); id != "" {
+		return id
+	}
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		return ""
+	}
+	id := hex.EncodeToString(buf)
+	http.SetCookie(w, &http.Cookie{
+		Name:     clientCookieName,
+		Value:    id,
+		Path:     "/",
+		MaxAge:   86400 * 7,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
+	})
+	return id
+}
+
 func extractBearer(h string) string {
 	if len(h) > 7 && strings.EqualFold(h[:7], "Bearer ") {
 		return strings.TrimSpace(h[7:])
@@ -399,7 +444,7 @@ func writeRelayError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusServiceUnavailable, err.Error())
 	case errors.Is(err, relay.ErrUnknownDevice):
 		writeError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, relay.ErrSlotOccupied), errors.Is(err, relay.ErrSlotClaimInProg):
+	case errors.Is(err, relay.ErrSlotOccupied), errors.Is(err, relay.ErrSlotClaimInProg), errors.Is(err, relay.ErrClientAlreadyClaimed):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, relay.ErrInvalidSession):
 		writeError(w, http.StatusUnauthorized, err.Error())

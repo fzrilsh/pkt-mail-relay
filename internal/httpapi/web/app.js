@@ -40,6 +40,7 @@
   const slotSearch = document.getElementById("slot-search");
   const floorTabBtns = document.querySelectorAll(".tab-btn");
   const roomsContainer = document.getElementById("rooms-container");
+  const activeSlotNotice = document.getElementById("active-slot-notice");
   const liveFeed = document.getElementById("live-feed");
 
   const loginDialog = document.getElementById("login-dialog");
@@ -211,13 +212,20 @@
 
       for (const slot of grp.items) {
         const isMine = state.activeSlot && state.activeSlot.id === slot.id;
+        const lockedByOtherPc = Boolean(state.activeSlot && !isMine && slot.status === "available");
         const isLaptop = slot.type === "Laptop";
 
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className =
-          "pc-card " + (isLaptop ? "is-laptop " : "") + (isMine ? "mine" : slot.status);
-        btn.disabled = slot.status === "claimed" && !isMine;
+          "pc-card " +
+          (isLaptop ? "is-laptop " : "") +
+          (isMine ? "mine" : slot.status) +
+          (lockedByOtherPc ? " locked-other" : "");
+        btn.disabled = (slot.status === "claimed" && !isMine) || lockedByOtherPc;
+        if (lockedByOtherPc) {
+          btn.title = "Kamu sudah terhubung ke " + state.activeSlot.id + ". Logout slot aktif dulu untuk pindah PC.";
+        }
 
         const bezel = document.createElement("div");
         bezel.className = "pc-bezel";
@@ -267,7 +275,7 @@
         }
         btn.appendChild(cap);
 
-        if (slot.status === "available") {
+        if (slot.status === "available" && !state.activeSlot) {
           btn.addEventListener("click", () => openLoginModal(slot));
         }
         grid.appendChild(btn);
@@ -280,6 +288,10 @@
   function renderWorkspace() {
     if (!state.activeSlot) {
       workspaceSec.hidden = true;
+      if (activeSlotNotice) {
+        activeSlotNotice.hidden = true;
+        activeSlotNotice.textContent = "";
+      }
       return;
     }
     workspaceSec.hidden = false;
@@ -287,6 +299,15 @@
     const ipPart = state.activeSlot.device_ip ? " | IP " + state.activeSlot.device_ip : "";
     activePcMeta.textContent =
       state.activeSlot.floor + " - " + state.activeSlot.room + " | " + state.activeSlot.subnet + ipPart;
+    if (activeSlotNotice) {
+      activeSlotNotice.hidden = false;
+      activeSlotNotice.textContent =
+        "Kamu aktif di " +
+        state.activeSlot.id +
+        " (" +
+        state.activeSlot.email +
+        "). Aturan 1 orang = 1 PC: klik 'Logout / Lepas PC' jika ingin pindah ke PC lain.";
+    }
     renderInbox();
   }
 
@@ -382,11 +403,15 @@
   }
 
   async function restoreSession() {
-    if (!state.sessionToken) return;
     try {
       const data = await api("/api/session");
+      if (data.session_token) {
+        state.sessionToken = data.session_token;
+        localStorage.setItem(SESSION_KEY, state.sessionToken);
+      }
       state.activeSlot = data.slot;
       renderWorkspace();
+      renderSlots();
       if (state.ptConnected) {
         await pullInbox(true);
       }
@@ -395,6 +420,7 @@
       state.activeSlot = null;
       localStorage.removeItem(SESSION_KEY);
       renderWorkspace();
+      renderSlots();
     }
   }
 
@@ -509,6 +535,10 @@
       workspaceSec.scrollIntoView({ behavior: "smooth" });
     } catch (err) {
       loginError.textContent = err.message;
+      if (err.status === 409) {
+        await restoreSession();
+        await refreshSlots();
+      }
     } finally {
       submitLoginBtn.disabled = false;
       submitLoginBtn.textContent = "Konek ke Cisco & Login";

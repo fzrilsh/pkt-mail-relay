@@ -2,6 +2,7 @@ package relay_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -206,5 +207,91 @@ func TestEndToEndBridgeQueueAndMailFlow(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expected 401 on bad bridge token, got %d", resp.StatusCode)
+	}
+}
+
+func TestOneClientOnePCAndSharedEmail(t *testing.T) {
+	hub := relay.NewHub(relay.Config{
+		MailDomain:     "binus.ac.id",
+		SlotTTL:        10 * time.Minute,
+		MinCmdInterval: 10 * time.Millisecond,
+		CmdTimeout:     3 * time.Second,
+	})
+	defer hub.Close()
+
+	srv := httpapi.New(hub, httpapi.Options{BridgeToken: "tok"})
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/ws/pt?token=tok"
+	ptWS, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatalf("dial /ws/pt failed: %v", err)
+	}
+	defer ptWS.Close()
+
+	_ = ptWS.WriteJSON(protocol.BridgeInbound{
+		Type:      "hello",
+		PTVersion: "8.2.2",
+		FileName:  "AoL-Final-Tracer.pkt",
+	})
+
+	go func() {
+		for {
+			var cmd protocol.BridgeCommand
+			if err := ptWS.ReadJSON(&cmd); err != nil {
+				return
+			}
+			_ = ptWS.WriteJSON(protocol.BridgeInbound{
+				Type:      "result",
+				RequestID: cmd.RequestID,
+				OK:        true,
+				Device:    cmd.Device,
+				DeviceIP:  "10.10.6.11",
+			})
+		}
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if conn, _, _, _, _ := hub.Status(); conn {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	ctx := context.Background()
+
+	// Client A claims PC-301 using fazril.hillaby@binus.ac.id
+	_, tokA, _, err := hub.ClaimSlotForClient(ctx, "client-A", "", "PC-301", "Fazril", "fazril.hillaby@binus.ac.id", "12345678")
+	if err != nil {
+		t.Fatalf("client-A first claim failed: %v", err)
+	}
+
+	// Same client-A cannot claim a 2nd PC (PC-302)
+	if _, _, _, err := hub.ClaimSlotForClient(ctx, "client-A", "", "PC-302", "Fazril", "sam.nixon@binus.ac.id", "12345678"); !errors.Is(err, relay.ErrClientAlreadyClaimed) {
+		t.Fatalf("expected ErrClientAlreadyClaimed for same clientID, got %v", err)
+	}
+
+	// Active session token also prevents claiming a 2nd PC even without clientID
+	if _, _, _, err := hub.ClaimSlotForClient(ctx, "", tokA, "PC-302", "Fazril", "sam.nixon@binus.ac.id", "12345678"); !errors.Is(err, relay.ErrClientAlreadyClaimed) {
+		t.Fatalf("expected ErrClientAlreadyClaimed for active session token, got %v", err)
+	}
+
+	// Different client-B CAN claim PC-302 using the exact same email fazril.hillaby@binus.ac.id
+	_, tokB, _, err := hub.ClaimSlotForClient(ctx, "client-B", "", "PC-302", "Mahasiswa B", "fazril.hillaby@binus.ac.id", "12345678")
+	if err != nil {
+		t.Fatalf("expected client-B with same email to succeed on PC-302, got %v", err)
+	}
+	if tokB == "" || tokB == tokA {
+		t.Fatalf("expected distinct session tokens")
+	}
+
+	// Once client-A releases PC-301, client-A can claim PC-303
+	if _, err := hub.ReleaseByToken(tokA); err != nil {
+		t.Fatalf("ReleaseByToken failed: %v", err)
+	}
+	if _, _, _, err := hub.ClaimSlotForClient(ctx, "client-A", "", "PC-303", "Fazril", "fazril.hillaby@binus.ac.id", "12345678"); err != nil {
+		t.Fatalf("expected client-A claim on PC-303 after release to succeed, got %v", err)
 	}
 }

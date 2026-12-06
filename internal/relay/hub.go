@@ -17,13 +17,14 @@ import (
 )
 
 var (
-	ErrBridgeOffline   = errors.New("cisco packet tracer bridge belum terhubung")
-	ErrUnknownDevice   = errors.New("perangkat PC/Laptop tidak ditemukan di topologi")
-	ErrSlotOccupied    = errors.New("slot PC sedang dipakai mahasiswa lain")
-	ErrSlotClaimInProg = errors.New("slot PC sedang dalam proses login")
-	ErrInvalidSession  = errors.New("sesi tidak valid atau slot sudah dilepas")
-	ErrQueueFull       = errors.New("antrean Packet Tracer penuh, coba sesaat lagi")
-	ErrCommandTimeout  = errors.New("timeout menunggu respons dari Packet Tracer")
+	ErrBridgeOffline        = errors.New("cisco packet tracer bridge belum terhubung")
+	ErrUnknownDevice        = errors.New("perangkat PC/Laptop tidak ditemukan di topologi")
+	ErrSlotOccupied         = errors.New("slot PC sedang dipakai mahasiswa lain")
+	ErrSlotClaimInProg      = errors.New("slot PC sedang dalam proses login")
+	ErrClientAlreadyClaimed = errors.New("anda sudah terhubung ke PC lain, lepas slot aktif terlebih dahulu")
+	ErrInvalidSession       = errors.New("sesi tidak valid atau slot sudah dilepas")
+	ErrQueueFull            = errors.New("antrean Packet Tracer penuh, coba sesaat lagi")
+	ErrCommandTimeout       = errors.New("timeout menunggu respons dari Packet Tracer")
 )
 
 const (
@@ -56,6 +57,7 @@ type SlotView struct {
 // Session holds an active authenticated PC slot binding.
 type Session struct {
 	Token      string
+	ClientID   string
 	DeviceID   string
 	Display    string
 	Email      string
@@ -87,11 +89,13 @@ type cmdOutcome struct {
 // Hub coordinates the Packet Tracer WebSocket bridge, serialized FIFO queue, PC slot locks, and live event viewers.
 type Hub struct {
 	cfg        Config
-	devices    []catalog.DeviceSpec
-	slotsMu    sync.RWMutex
-	slots      map[string]*slotState
-	sessions   map[string]*Session
-	bridgeMu   sync.Mutex
+	devices         []catalog.DeviceSpec
+	slotsMu         sync.RWMutex
+	slots           map[string]*slotState
+	sessions        map[string]*Session
+	clientSessions  map[string]*Session
+	claimingClients map[string]bool
+	bridgeMu        sync.Mutex
 	bridge     *bridgeConn
 	bridgeInfo protocol.BridgeInfo
 	cmdQueue   chan queuedCommand
@@ -135,11 +139,13 @@ func NewHub(cfg Config) *Hub {
 	}
 
 	h := &Hub{
-		cfg:      cfg,
-		devices:  devs,
-		slots:    slots,
-		sessions: make(map[string]*Session),
-		cmdQueue: make(chan queuedCommand, maxQueueDepth),
+		cfg:             cfg,
+		devices:         devs,
+		slots:           slots,
+		sessions:        make(map[string]*Session),
+		clientSessions:  make(map[string]*Session),
+		claimingClients: make(map[string]bool),
+		cmdQueue:        make(chan queuedCommand, maxQueueDepth),
 		pending:  make(map[string]chan protocol.BridgeInbound),
 		recent:   make([]protocol.LiveEvent, 0, maxRecentEvts),
 		viewers:  make(map[chan protocol.LiveEvent]struct{}),
@@ -466,7 +472,14 @@ func DeriveUsername(email string) string {
 
 // ClaimSlot reserves a PC/Laptop, configures EmailClient in Packet Tracer, and validates credentials live via SRV-MAIL.
 func (h *Hub) ClaimSlot(ctx context.Context, deviceID, displayName, email, password string) (SlotView, string, []protocol.MailItem, error) {
+	return h.ClaimSlotForClient(ctx, "", "", deviceID, displayName, email, password)
+}
+
+// ClaimSlotForClient enforces 1 active PC per browser/client while still allowing multiple people to log into the same email on separate PCs.
+func (h *Hub) ClaimSlotForClient(ctx context.Context, clientID, existingToken, deviceID, displayName, email, password string) (SlotView, string, []protocol.MailItem, error) {
 	deviceID = strings.TrimSpace(deviceID)
+	clientID = strings.TrimSpace(clientID)
+	existingToken = strings.TrimSpace(existingToken)
 	email = strings.TrimSpace(strings.ToLower(email))
 	username := DeriveUsername(email)
 	if username == "" {
@@ -476,28 +489,90 @@ func (h *Hub) ClaimSlot(ctx context.Context, deviceID, displayName, email, passw
 		displayName = username
 	}
 
+	now := time.Now()
+	var expiredEvents []protocol.LiveEvent
+
 	h.slotsMu.Lock()
+	if existingToken != "" {
+		if curSess, ok := h.sessions[existingToken]; ok {
+			if now.After(curSess.ExpiresAt) {
+				if ev := h.releaseLocked(curSess.DeviceID, "waktu sesi habis"); ev != nil {
+					expiredEvents = append(expiredEvents, *ev)
+				}
+			} else {
+				curDev := curSess.DeviceID
+				h.slotsMu.Unlock()
+				for _, ev := range expiredEvents {
+					h.publishEvent(ev)
+				}
+				return SlotView{}, "", nil, fmt.Errorf("%w (%s)", ErrClientAlreadyClaimed, curDev)
+			}
+		}
+	}
+	if clientID != "" {
+		if curSess, ok := h.clientSessions[clientID]; ok {
+			if now.After(curSess.ExpiresAt) {
+				if ev := h.releaseLocked(curSess.DeviceID, "waktu sesi habis"); ev != nil {
+					expiredEvents = append(expiredEvents, *ev)
+				}
+			} else {
+				curDev := curSess.DeviceID
+				h.slotsMu.Unlock()
+				for _, ev := range expiredEvents {
+					h.publishEvent(ev)
+				}
+				return SlotView{}, "", nil, fmt.Errorf("%w (%s)", ErrClientAlreadyClaimed, curDev)
+			}
+		}
+		if h.claimingClients[clientID] {
+			h.slotsMu.Unlock()
+			for _, ev := range expiredEvents {
+				h.publishEvent(ev)
+			}
+			return SlotView{}, "", nil, ErrSlotClaimInProg
+		}
+	}
+
 	st, ok := h.slots[deviceID]
 	if !ok {
 		h.slotsMu.Unlock()
+		for _, ev := range expiredEvents {
+			h.publishEvent(ev)
+		}
 		return SlotView{}, "", nil, ErrUnknownDevice
 	}
 	if st.session != nil {
 		holder := st.session.Display
 		h.slotsMu.Unlock()
+		for _, ev := range expiredEvents {
+			h.publishEvent(ev)
+		}
 		return SlotView{}, "", nil, fmt.Errorf("%w (%s)", ErrSlotOccupied, holder)
 	}
 	if st.claiming {
 		h.slotsMu.Unlock()
+		for _, ev := range expiredEvents {
+			h.publishEvent(ev)
+		}
 		return SlotView{}, "", nil, ErrSlotClaimInProg
 	}
 	st.claiming = true
+	if clientID != "" {
+		h.claimingClients[clientID] = true
+	}
 	spec := st.spec
 	h.slotsMu.Unlock()
+
+	for _, ev := range expiredEvents {
+		h.publishEvent(ev)
+	}
 
 	rollback := func() {
 		h.slotsMu.Lock()
 		st.claiming = false
+		if clientID != "" {
+			delete(h.claimingClients, clientID)
+		}
 		h.slotsMu.Unlock()
 	}
 
@@ -523,24 +598,31 @@ func (h *Hub) ClaimSlot(ctx context.Context, deviceID, displayName, email, passw
 		return SlotView{}, "", nil, errors.New(msg)
 	}
 
-	now := time.Now()
+	claimedAt := time.Now()
 	sess := &Session{
 		Token:      randomHex(24),
+		ClientID:   clientID,
 		DeviceID:   deviceID,
 		Display:    displayName,
 		Email:      email,
 		Username:   username,
 		Password:   password,
 		DeviceIP:   res.DeviceIP,
-		ClaimedAt:  now,
-		ExpiresAt:  now.Add(h.cfg.SlotTTL),
-		LastActive: now,
+		ClaimedAt:  claimedAt,
+		ExpiresAt:  claimedAt.Add(h.cfg.SlotTTL),
+		LastActive: claimedAt,
 	}
 
 	h.slotsMu.Lock()
 	st.claiming = false
+	if clientID != "" {
+		delete(h.claimingClients, clientID)
+	}
 	st.session = sess
 	h.sessions[sess.Token] = sess
+	if clientID != "" {
+		h.clientSessions[clientID] = sess
+	}
 	h.slotsMu.Unlock()
 
 	h.publishEvent(protocol.LiveEvent{
@@ -573,6 +655,28 @@ func (h *Hub) GetSession(token string) (*Session, catalog.DeviceSpec, bool) {
 	h.slotsMu.Lock()
 	defer h.slotsMu.Unlock()
 	sess, ok := h.sessions[token]
+	if !ok {
+		return nil, catalog.DeviceSpec{}, false
+	}
+	if time.Now().After(sess.ExpiresAt) {
+		h.releaseLocked(sess.DeviceID, "waktu sesi habis")
+		return nil, catalog.DeviceSpec{}, false
+	}
+	sess.LastActive = time.Now()
+	sess.ExpiresAt = sess.LastActive.Add(h.cfg.SlotTTL)
+	cp := *sess
+	return &cp, h.slots[sess.DeviceID].spec, true
+}
+
+// GetSessionByClient returns the active session bound to a browser client ID and refreshes TTL.
+func (h *Hub) GetSessionByClient(clientID string) (*Session, catalog.DeviceSpec, bool) {
+	clientID = strings.TrimSpace(clientID)
+	if clientID == "" {
+		return nil, catalog.DeviceSpec{}, false
+	}
+	h.slotsMu.Lock()
+	defer h.slotsMu.Unlock()
+	sess, ok := h.clientSessions[clientID]
 	if !ok {
 		return nil, catalog.DeviceSpec{}, false
 	}
@@ -635,6 +739,11 @@ func (h *Hub) releaseLocked(deviceID, reason string) *protocol.LiveEvent {
 	}
 	sess := st.session
 	delete(h.sessions, sess.Token)
+	if sess.ClientID != "" {
+		if cur, exists := h.clientSessions[sess.ClientID]; exists && cur == sess {
+			delete(h.clientSessions, sess.ClientID)
+		}
+	}
 	st.session = nil
 	return &protocol.LiveEvent{
 		Kind:      "slot_released",

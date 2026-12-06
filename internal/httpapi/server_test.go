@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/fzrilsh/pkt-mail-relay/internal/httpapi"
+	"github.com/fzrilsh/pkt-mail-relay/internal/protocol"
 	"github.com/fzrilsh/pkt-mail-relay/internal/relay"
+	"github.com/gorilla/websocket"
 )
 
 func TestHealthzSlotsAndAdminGuards(t *testing.T) {
@@ -107,5 +110,122 @@ func TestHealthzSlotsAndAdminGuards(t *testing.T) {
 		if !strings.Contains(cc, "no-cache") {
 			t.Fatalf("expected no-cache Cache-Control on %s, got %q", path, cc)
 		}
+	}
+}
+
+func TestSinglePCPerBrowserCookieAndSharedEmail(t *testing.T) {
+	hub := relay.NewHub(relay.Config{
+		MailDomain:     "binus.ac.id",
+		SlotTTL:        10 * time.Minute,
+		MinCmdInterval: 10 * time.Millisecond,
+		CmdTimeout:     3 * time.Second,
+	})
+	defer hub.Close()
+
+	srv := httpapi.New(hub, httpapi.Options{BridgeToken: "tok"})
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	wsURL := "ws" + strings.TrimPrefix(ts.URL, "http") + "/ws/pt?token=tok"
+	ptWS, _, err := websocket.DefaultDialer.Dial(wsURL, nil)
+	if err != nil {
+		t.Fatalf("dial /ws/pt failed: %v", err)
+	}
+	defer ptWS.Close()
+	_ = ptWS.WriteJSON(protocol.BridgeInbound{Type: "hello", PTVersion: "8.2.2", FileName: "AoL-Final-Tracer.pkt"})
+
+	go func() {
+		for {
+			var cmd protocol.BridgeCommand
+			if err := ptWS.ReadJSON(&cmd); err != nil {
+				return
+			}
+			_ = ptWS.WriteJSON(protocol.BridgeInbound{
+				Type:      "result",
+				RequestID: cmd.RequestID,
+				OK:        true,
+				Device:    cmd.Device,
+				DeviceIP:  "10.10.6.15",
+			})
+		}
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if conn, _, _, _, _ := hub.Status(); conn {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	jarA, _ := cookiejar.New(nil)
+	jarB, _ := cookiejar.New(nil)
+	clientA := &http.Client{Jar: jarA}
+	clientB := &http.Client{Jar: jarB}
+
+	// Browser A claims PC-301
+	respA1, err := clientA.Post(ts.URL+"/api/slots/claim", "application/json", strings.NewReader(`{"device_id":"PC-301","email":"fazril.hillaby@binus.ac.id","password":"12345678"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bodyA1 map[string]any
+	_ = json.NewDecoder(respA1.Body).Decode(&bodyA1)
+	_ = respA1.Body.Close()
+	if respA1.StatusCode != http.StatusOK {
+		t.Fatalf("Browser A first claim status = %d: %v", respA1.StatusCode, bodyA1)
+	}
+	tokA := bodyA1["session_token"].(string)
+
+	// Browser A tries to claim PC-302 from another tab (cookie only, no X-Session-Token header) -> 409 Conflict
+	respA2, err := clientA.Post(ts.URL+"/api/slots/claim", "application/json", strings.NewReader(`{"device_id":"PC-302","email":"sam.nixon@binus.ac.id","password":"12345678"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = respA2.Body.Close()
+	if respA2.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 when same browser tries to claim 2nd PC, got %d", respA2.StatusCode)
+	}
+
+	// Browser A GET /api/session restores via cookie even without X-Session-Token
+	sessResp, err := clientA.Get(ts.URL + "/api/session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sessBody map[string]any
+	_ = json.NewDecoder(sessResp.Body).Decode(&sessBody)
+	_ = sessResp.Body.Close()
+	if sessResp.StatusCode != http.StatusOK || sessBody["session_token"] != tokA {
+		t.Fatalf("expected session restore via cookie, status=%d body=%v", sessResp.StatusCode, sessBody)
+	}
+
+	// Browser B (another student) CAN claim PC-302 using the SAME email fazril.hillaby@binus.ac.id
+	respB1, err := clientB.Post(ts.URL+"/api/slots/claim", "application/json", strings.NewReader(`{"device_id":"PC-302","email":"fazril.hillaby@binus.ac.id","password":"12345678"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = respB1.Body.Close()
+	if respB1.StatusCode != http.StatusOK {
+		t.Fatalf("expected Browser B with same email to succeed on PC-302, got %d", respB1.StatusCode)
+	}
+
+	// Browser A releases PC-301, then claims PC-303 -> 200 OK
+	relReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/slots/release", strings.NewReader(`{}`))
+	relReq.Header.Set("X-Session-Token", tokA)
+	relResp, err := clientA.Do(relReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = relResp.Body.Close()
+	if relResp.StatusCode != http.StatusOK {
+		t.Fatalf("release failed with %d", relResp.StatusCode)
+	}
+
+	respA3, err := clientA.Post(ts.URL+"/api/slots/claim", "application/json", strings.NewReader(`{"device_id":"PC-303","email":"fazril.hillaby@binus.ac.id","password":"12345678"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = respA3.Body.Close()
+	if respA3.StatusCode != http.StatusOK {
+		t.Fatalf("expected Browser A to claim PC-303 after release, got %d", respA3.StatusCode)
 	}
 }
