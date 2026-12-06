@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BINUS Anggrek - Cisco Packet Tracer Webmail</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">PT</div>
+        <div>
+          <div class="brand-title">BINUS Anggrek - Packet Tracer Mail</div>
+          <div class="brand-sub">Kelompok 2 LG01 - Live Cisco Simulation Bridge</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="pt-badge" class="pill pill-offline" role="status" aria-live="polite">
+          Bridge Offline
+        </span>
+        <a href="/monitor" class="btn btn-outline">Layar Proyektor</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-stack">
+    <section class="status-strip card" aria-label="Ringkasan koneksi">
+      <div class="stat-item">
+        <span class="stat-label">Target Mail Server</span>
+        <strong class="stat-value">SRV-MAIL (10.10.11.131)</strong>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">Slot Tersedia</span>
+        <strong class="stat-value"><span id="stat-available">87</span> / <span id="stat-total">87</span> PC</strong>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">Antrean Cisco</span>
+        <strong class="stat-value"><span id="stat-queue">0</span> cmd</strong>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">File Simulasi</span>
+        <strong class="stat-value" id="stat-file">Menunggu PT Bridge...</strong>
+      </div>
+    </section>
+
+    <section id="workspace-section" class="card workspace-card" hidden>
+      <div class="workspace-head">
+        <div>
+          <span class="badge-live">PC Aktif</span>
+          <h1 id="active-pc-title" class="workspace-title">PC-301</h1>
+          <p id="active-pc-meta" class="muted">Lantai 3 - Gedung Lama</p>
+        </div>
+        <button id="logout-btn" type="button" class="btn btn-danger">Lepas Slot & Logout</button>
+      </div>
+
+      <div class="workspace-grid">
+        <section class="panel" aria-labelledby="compose-heading">
+          <h2 id="compose-heading" class="panel-title">Kirim Email via Cisco SMTP</h2>
+          <form id="compose-form" class="form-stack">
+            <div class="field">
+              <label for="compose-to">Kepada (Email BINUS)</label>
+              <input id="compose-to" name="to" type="email" autocomplete="email" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="contoh: staff.sac@binus.ac.id" required>
+            </div>
+            <div class="field">
+              <label for="compose-subject">Subjek</label>
+              <input id="compose-subject" name="subject" type="text" maxlength="140" placeholder="Tes kirim email dari kelas" required>
+            </div>
+            <div class="field">
+              <label for="compose-body">Pesan</label>
+              <textarea id="compose-body" name="body" rows="4" maxlength="2000" placeholder="Tulis isi email di sini..." required></textarea>
+            </div>
+            <div class="form-actions">
+              <button id="send-btn" type="submit" class="btn btn-primary">Kirim Lewat Packet Tracer</button>
+            </div>
+            <p id="compose-status" class="status-msg" role="status" aria-live="polite"></p>
+          </form>
+        </section>
+
+        <section class="panel" aria-labelledby="inbox-heading">
+          <div class="panel-head">
+            <h2 id="inbox-heading" class="panel-title">Inbox POP3 (<span id="inbox-count">0</span>)</h2>
+            <button id="refresh-inbox-btn" type="button" class="btn btn-outline">Tarik Inbox POP3</button>
+          </div>
+          <p id="inbox-status" class="status-msg" role="status" aria-live="polite"></p>
+          <ul id="inbox-list" class="inbox-list"></ul>
+        </section>
+      </div>
+    </section>
+
+    <section id="picker-section" class="card">
+      <div class="picker-head">
+        <div>
+          <h1 class="section-title">Pilih Slot PC per Lantai & Ruangan</h1>
+          <p class="muted">Setiap mahasiswa memilih 1 PC kosong lalu login memakai email @binus.ac.id. Username otomatis diambil sebelum tanda @.</p>
+        </div>
+        <search>
+          <form id="search-form" class="search-form">
+            <label for="slot-search" class="visually-hidden">Cari PC atau Ruangan</label>
+            <input id="slot-search" name="q" type="search" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="Cari PC-301, SAC, Aud...">
+          </form>
+        </search>
+      </div>
+
+      <div class="floor-tabs" role="tablist" aria-label="Filter lantai">
+        <button type="button" class="tab-btn active" data-floor="ALL" role="tab" aria-selected="true">Semua Lantai</button>
+        <button type="button" class="tab-btn" data-floor="Lantai 3" role="tab" aria-selected="false">Lantai 3</button>
+        <button type="button" class="tab-btn" data-floor="Lantai 4" role="tab" aria-selected="false">Lantai 4</button>
+        <button type="button" class="tab-btn" data-floor="Lantai 5" role="tab" aria-selected="false">Lantai 5</button>
+      </div>
+
+      <div id="rooms-container" class="rooms-container"></div>
+    </section>
+
+    <section class="card">
+      <div class="panel-head">
+        <h2 class="panel-title">Aktivitas Live Jaringan Cisco</h2>
+        <span class="muted">Update real-time via WebSocket</span>
+      </div>
+      <ul id="live-feed" class="feed-list"></ul>
+    </section>
+  </main>
+
+  <dialog id="login-dialog" closedby="any" aria-labelledby="login-title">
+    <h1 id="login-title" class="dialog-title">Login Email di <span id="modal-device-id">PC-301</span></h1>
+    <p id="modal-device-meta" class="muted dialog-meta">Lantai 3 - Gedung Lama</p>
+    <form id="login-form" class="form-stack">
+      <div class="field">
+        <label for="login-email">Email BINUS</label>
+        <input id="login-email" name="email" type="email" autocomplete="username" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="nama.anda@binus.ac.id" required autofocus>
+        <span class="hint">Username Cisco otomatis: <strong id="derived-username">-</strong></span>
+      </div>
+      <div class="field">
+        <label for="login-name">Nama Tampilan (opsional)</label>
+        <input id="login-name" name="name" type="text" autocomplete="name" maxlength="60" placeholder="Kosongkan untuk pakai username">
+      </div>
+      <div class="field">
+        <label for="login-password">Password Email Cisco</label>
+        <div class="password-wrap">
+          <input id="login-password" name="password" type="password" autocomplete="current-password" minlength="4" placeholder="Default kelas: 12345678" required>
+          <button id="toggle-password" type="button" class="btn btn-outline btn-toggle" aria-pressed="false" aria-label="Tampilkan password">Lihat</button>
+        </div>
+      </div>
+      <p id="login-error" class="error-msg" role="status" aria-live="polite"></p>
+      <div class="dialog-actions">
+        <button id="cancel-login-btn" type="button" class="btn btn-outline">Batal</button>
+        <button id="submit-login-btn" type="submit" class="btn btn-primary">Konek ke Cisco & Login</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="read-dialog" closedby="any" aria-labelledby="read-title">
+    <h1 id="read-title" class="dialog-title">Detail Email</h1>
+    <div class="read-meta">
+      <div><strong>Dari:</strong> <span id="read-from"></span></div>
+      <div><strong>Kepada:</strong> <span id="read-to"></span></div>
+      <div><strong>Waktu:</strong> <span id="read-time"></span></div>
+    </div>
+    <pre id="read-body" class="read-body"></pre>
+    <div class="dialog-actions">
+      <button id="reply-mail-btn" type="button" class="btn btn-outline">Balas Pengirim</button>
+      <button id="close-read-btn" type="button" class="btn btn-primary">Tutup</button>
+    </div>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>

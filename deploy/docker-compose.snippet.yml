@@ -1,0 +1,20 @@
+# Paste block ini ke bagian services: pada infra/docker-compose.yml server lu
+  pkt-mail-relay:
+    image: ghcr.io/fzrilsh/pkt-mail-relay:latest
+    restart: unless-stopped
+    networks: [internal]
+    env_file: /home/deploy/services/pkt-mail-relay/.env
+    environment:
+      - TZ=Asia/Jakarta
+    mem_limit: 64m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

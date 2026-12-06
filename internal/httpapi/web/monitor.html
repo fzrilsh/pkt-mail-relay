@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Live Monitor Proyektor - Packet Tracer Mail Relay</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="monitor-body">
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">PT</div>
+        <div>
+          <div class="brand-title">Live Classroom Telemetry - Kampus Anggrek</div>
+          <div class="brand-sub">Monitor Real-Time Slot PC & Lalu Lintas Email SRV-MAIL (10.10.11.131)</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="pt-badge" class="pill pill-offline" role="status" aria-live="polite">Bridge Offline</span>
+        <a href="/" class="btn btn-outline">Halaman Mahasiswa</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-stack">
+    <section class="status-strip card">
+      <div class="stat-item">
+        <span class="stat-label">PC Sedang Dipakai</span>
+        <strong class="stat-value"><span id="mon-active">0</span> / <span id="mon-total">87</span></strong>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">Email Terkirim (Sesi Ini)</span>
+        <strong class="stat-value" id="mon-sent">0</strong>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">Antrean Command Cisco</span>
+        <strong class="stat-value" id="mon-queue">0</strong>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">Topologi Aktif</span>
+        <strong class="stat-value" id="mon-file">-</strong>
+      </div>
+    </section>
+
+    <div class="monitor-grid">
+      <section class="card">
+        <h1 class="section-title">Live Packet & Mail Feed</h1>
+        <p class="muted">Menampilkan setiap login slot, pengiriman SMTP, dan penarikan POP3 dari Packet Tracer.</p>
+        <ul id="monitor-feed" class="feed-list monitor-feed"></ul>
+      </section>
+
+      <section class="card">
+        <h2 class="section-title">Distribusi Slot Aktif per Lantai</h2>
+        <div id="floor-summary" class="floor-summary"></div>
+      </section>
+    </div>
+  </main>
+
+  <script src="/monitor.js"></script>
+</body>
+</html>

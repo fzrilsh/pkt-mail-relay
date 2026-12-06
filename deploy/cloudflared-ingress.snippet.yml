@@ -1,0 +1,8 @@
+# Tambahkan rule ini ke ./cloudflared/config.yml sebelum catch-all service: http_status:404
+# Ganti hostname sesuai subdomain di domain Cloudflare lu, lalu tambahkan DNS CNAME ke tunnel.
+
+ingress:
+  - hostname: pkt-mail.fazrilsh.com
+    service: http://pkt-mail-relay:8080
+    originRequest:
+      noTLSVerify: true
