@@ -2,7 +2,7 @@ package catalog
 
 import "fmt"
 
-// DeviceSpec describes a single PC or Laptop slot inside Main-AOL-Rapih.pkt.
+// DeviceSpec describes a single PC or Laptop slot inside AoL-Final-Tracer.pkt.
 type DeviceSpec struct {
 	ID      string `json:"id"`
 	Type    string `json:"type"` // PC | Laptop
@@ -13,7 +13,7 @@ type DeviceSpec struct {
 	Note    string `json:"note,omitempty"`
 }
 
-// Devices returns all 87 client workstations from Main-AOL-Rapih.pkt in display order.
+// Devices returns all 87 client workstations from AoL-Final-Tracer.pkt in display order.
 func Devices() []DeviceSpec {
 	list := make([]DeviceSpec, 0, 87)
 

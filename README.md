@@ -1,6 +1,6 @@
 # pkt-mail-relay
 
-Web relay server berbasis **Go + WebSocket** untuk presentasi interaktif Cisco Packet Tracer **Main-AOL-Rapih.pkt** (Kampus BINUS Anggrek Lantai 3, 4, dan 5). Mahasiswa kelas LG01 dapat membuka web lewat HP/laptop, memilih 1 dari 87 slot PC/Laptop per lantai & ruangan, login menggunakan email `@binus.ac.id` (username otomatis diambil dari depan `@`), lalu mengirim dan menerima email secara live melalui `SRV-MAIL (10.10.11.131)` di dalam Cisco Packet Tracer.
+Web relay server berbasis **Go + WebSocket** untuk presentasi interaktif Cisco Packet Tracer **AoL-Final-Tracer.pkt** (Kampus BINUS Anggrek Lantai 3, 4, dan 5). Mahasiswa kelas LG01 dapat membuka web lewat HP/laptop, memilih 1 dari 87 slot PC/Laptop per lantai & ruangan, login menggunakan email `@binus.ac.id` (username otomatis diambil dari depan `@`), lalu mengirim dan menerima email secara live melalui `SRV-MAIL (10.10.11.131)` di dalam Cisco Packet Tracer.
 
 ## Fitur Utama
 

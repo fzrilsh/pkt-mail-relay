@@ -1,6 +1,6 @@
 # Cisco Packet Tracer 8.2.2 Script Module (`pt-bridge`)
 
-Folder ini berisi **PT Script Module** yang menghubungkan topologi Cisco Packet Tracer (`Main-AOL-Rapih.pkt`) ke server Go relay (`wss://pkt-mail.fazrilsh.com/ws/pt`).
+Folder ini berisi **PT Script Module** yang menghubungkan topologi Cisco Packet Tracer (`AoL-Final-Tracer.pkt`) ke server Go relay (`wss://pkt-mail.fazrilsh.com/ws/pt`).
 
 Dengan model **PT Script Module (.pts)**, file `.pkt` topologi tetap bersih dan tidak perlu dimodifikasi.
 
@@ -14,7 +14,7 @@ Dengan model **PT Script Module (.pts)**, file `.pkt` topologi tetap bersih dan 
 ## Langkah Pemasangan di Cisco Packet Tracer 8.2.2 (macOS & Windows)
 
 ### 1. Buka Topologi & Pastikan Mode Realtime
-1. Buka file `/Users/whm/Downloads/Main-AOL-Rapih.pkt` di Cisco Packet Tracer 8.2.2.
+1. Buka file `/Users/whm/Downloads/AoL-Final-Tracer.pkt` di Cisco Packet Tracer 8.2.2.
 2. Pastikan mode di pojok kanan bawah berada pada **Realtime** (bukan **Simulation**), dan tunggu lampu link switch/PC sudah hijau (Fast Forward Time / tombol `Alt+D` beberapa kali jika perlu agar seluruh PC sudah memperoleh IP DHCP).
 
 ### 2. Buat Script Module Baru
@@ -72,12 +72,12 @@ Dengan model **PT Script Module (.pts)**, file `.pkt` topologi tetap bersih dan 
      `wss://pkt-mail.fazrilsh.com/ws/pt`
    - Masukkan **PT_BRIDGE_TOKEN** (sama persis dengan isi `.env` server VPS Anda).
    - Klik **Hubungkan**.
-2. Badge status di pojok kanan atas jendela Bridge akan berubah menjadi hijau **Terhubung**, dan log menampilkan `hello (PT=8.2.2, file=Main-AOL-Rapih.pkt)`.
+2. Badge status di pojok kanan atas jendela Bridge akan berubah menjadi hijau **Terhubung**, dan log menampilkan `hello (PT=8.2.2, file=AoL-Final-Tracer.pkt)`.
 3. Verifikasi dari terminal:
    ```bash
    curl -sS https://pkt-mail.fazrilsh.com/healthz
    ```
-   Pastikan JSON mengembalikan `"pt_connected": true` dan `"file_name": "Main-AOL-Rapih.pkt"`.
+   Pastikan JSON mengembalikan `"pt_connected": true` dan `"file_name": "AoL-Final-Tracer.pkt"`.
 4. Jika jendela Bridge tidak sengaja tertutup, buka kembali kapan saja lewat menu:
    `Extensions -> PT Mail Relay Bridge`
 5. Buka layar proyektor kelas di browser:
@@ -101,7 +101,7 @@ Biarkan Packet Tracer tetap di mode **Realtime** agar antrean kelas 35 orang ber
 - **Error `PC belum mendapatkan IP DHCP (IP: 0.0.0.0)`**:
   - Pastikan topologi berada di mode **Realtime** (bukan Simulation), lalu tekan Fast Forward Time beberapa kali hingga PC terkait mendapat IP DHCP dari subnet masing-masing (mis. `10.10.6.x`).
 - **Error `EmailServer (SRV-MAIL) tidak ditemukan`**:
-  - Pastikan file `Main-AOL-Rapih.pkt` sudah terbuka penuh sebelum menekan **Hubungkan** atau klik **Cek Topologi PT**.
+  - Pastikan file `AoL-Final-Tracer.pkt` sudah terbuka penuh sebelum menekan **Hubungkan** atau klik **Cek Topologi PT**.
 - **WebSocket langsung `code=1006` / gagal konek**:
   - Periksa `PT_BRIDGE_TOKEN` apakah sama persis dengan token pada container `pkt-mail-relay` di VPS, dan pastikan koneksi internet laptop presenter dapat mengakses `https://pkt-mail.fazrilsh.com/healthz`.
 - **WebSocket menolak keluar dari WebView PT**:

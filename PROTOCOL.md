@@ -10,7 +10,7 @@ Dokumentasi format JSON antara **Cisco Packet Tracer Script Module** dan Go rela
 {
   "type": "hello",
   "pt_version": "8.2.2",
-  "file_name": "Main-AOL-Rapih.pkt"
+  "file_name": "AoL-Final-Tracer.pkt"
 }
 ```
 

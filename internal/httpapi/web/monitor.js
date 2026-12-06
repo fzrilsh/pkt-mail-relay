@@ -27,7 +27,7 @@
     if (pkt.pt_info && pkt.pt_info.file_name) {
       monFile.textContent = pkt.pt_info.file_name;
     } else if (conn) {
-      monFile.textContent = "Main-AOL-Rapih.pkt";
+      monFile.textContent = "AoL-Final-Tracer.pkt";
     }
   }
 

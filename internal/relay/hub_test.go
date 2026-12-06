@@ -19,7 +19,7 @@ import (
 func TestCatalogHas87UniqueDevices(t *testing.T) {
 	devs := catalog.Devices()
 	if len(devs) != 87 {
-		t.Fatalf("expected 87 devices from Main-AOL-Rapih.pkt, got %d", len(devs))
+		t.Fatalf("expected 87 devices from AoL-Final-Tracer.pkt, got %d", len(devs))
 	}
 	seen := make(map[string]bool, len(devs))
 	for _, d := range devs {
@@ -74,7 +74,7 @@ func TestEndToEndBridgeQueueAndMailFlow(t *testing.T) {
 	if err := ptWS.WriteJSON(protocol.BridgeInbound{
 		Type:      "hello",
 		PTVersion: "8.2.2",
-		FileName:  "Main-AOL-Rapih.pkt",
+		FileName:  "AoL-Final-Tracer.pkt",
 	}); err != nil {
 		t.Fatalf("hello failed: %v", err)
 	}

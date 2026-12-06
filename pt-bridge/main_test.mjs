@@ -255,7 +255,7 @@ function createMockPTEnv() {
                 getVersion() { return "8.2.2.0400"; },
                 getActiveFile() {
                     return {
-                        getSavedFilename() { return "/Users/whm/Downloads/Main-AOL-Rapih.pkt"; }
+                        getSavedFilename() { return "/Users/whm/Downloads/AoL-Final-Tracer.pkt"; }
                     };
                 },
                 getMenuBar() {
@@ -350,7 +350,7 @@ test("lifecycle main(), requestMeta(), and cleanUp() work cleanly", () => {
 
     const meta = env.bridge.requestMeta();
     assert.equal(meta.pt_version, "8.2.2.0400");
-    assert.equal(meta.file_name, "Main-AOL-Rapih.pkt");
+    assert.equal(meta.file_name, "AoL-Final-Tracer.pkt");
     assert.equal(meta.device_count, 3);
     assert.equal(meta.mail_server_name, "SRV-MAIL");
     assert.equal(meta.mail_account_count, 2);
