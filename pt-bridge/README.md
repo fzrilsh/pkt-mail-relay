@@ -29,12 +29,14 @@ Dengan model **PT Script Module (.pts)**, file `.pkt` topologi tetap bersih dan 
      - **Author**: `BINUS LG01`
      - **Description**: `Bridge WebSocket ke Go Mail Relay untuk simulasi EmailClient.`
      - **Startup**: pilih **On Startup** (atau **On Demand** jika hanya ingin dinyalakan manual saat presentasi).
-     - **Security Privileges** (centang kategori yang diperlukan):
-       - **Network** (`Get Network` / `Change Network`, agar bisa membaca device, IP port, `EmailServer`, dan mengoperasikan `EmailClient`)
-       - **GUI / WebView / Menu** (`AppWindow`, `WebView`, `Menu`, agar jendela Bridge dan menu `Extensions -> PT Mail Relay Bridge` muncul)
-       - **Application** (`Get Active File` / version info)
-       - **Data Store** (agar URL WebSocket & `PT_BRIDGE_TOKEN` tersimpan otomatis di lokal)
-       - *(Tip cepat saat setup presentasi kelas: Anda dapat mencentang semua privilege standar kecuali Security/Password yang tidak diperlukan, lalu simpan).*
+     - **Security Privileges** (centang tepat 7 checkbox berikut):
+       - **Application** (membaca versi PT, file `.pkt`, MenuBar, WebViewManager)
+       - **Change User Interface** (menambah menu `Extensions -> PT Mail Relay Bridge` & switch mode)
+       - **IPC** (event listener `mailSent`, `mailReceived`, `errorReceivingMail`)
+       - **Get Network Info** (membaca daftar device, IP port, dan akun `SRV-MAIL`)
+       - **Change Network Info** (mengatur `EmailUser` serta eksekusi SMTP/POP3 di PC)
+       - **Miscellaneous UI** (mengelola jendela Bridge WebView)
+       - **Simulation** *(opsional, centang jika ingin Auto-Play Simulation & tombol switch Realtime/Simulation di Bridge aktif)*
 
 ### 3. Import `main.js` ke Tab Script Engine
 1. Buka tab **Script Engine**.
@@ -81,6 +83,16 @@ Dengan model **PT Script Module (.pts)**, file `.pkt` topologi tetap bersih dan 
    `Extensions -> PT Mail Relay Bridge`
 5. Buka layar proyektor kelas di browser:
    `https://pkt-mail.fazrilsh.com/monitor`
+
+---
+
+## Melihat Traffic Paket di Cisco (Simulation Mode & Auto-Play)
+
+1. Saat sesi kelas ramai-ramai, biarkan PT di mode **Realtime** agar antrean 35 orang berjalan instan. Perubahan konfigurasi & isi inbox tetap masuk langsung ke **PC -> Desktop -> Email** masing-masing PC di Cisco.
+2. Jika ingin menampilkan animasi amplop paket (**DNS -> TCP -> SMTP / POP3**) berjalan di canvas Cisco:
+   - Di panel **Simulation** Packet Tracer, klik **Show All/None -> Edit Filters** lalu centang hanya **DNS, TCP, SMTP, POP3**, dan geser slider kecepatan Simulation ke arah cepat.
+   - Centang **Auto-Play Simulation** di jendela **PT Mail Relay Bridge** (aktif by default) dan klik tombol **Mode: Realtime** untuk pindah ke **Mode: Simulation**.
+   - Setiap ada perintah kirim/terima email dari web saat PT sedang di Simulation Mode dan dalam posisi *Pause*, `main.js` otomatis menekan tombol **Auto Capture / Play** Packet Tracer agar paket langsung berjalan tanpa macet.
 
 ---
 

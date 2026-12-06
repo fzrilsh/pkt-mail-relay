@@ -5,6 +5,7 @@ var BRIDGE_WINDOW_TITLE = "PT Mail Relay Bridge";
 var BRIDGE_INTERFACE_URL = "this-sm:bridge.html";
 var DEFAULT_MAIL_SERVER = "mail.binus.ac.id";
 var OP_TIMEOUT_MS = 11000;
+var SIM_OP_TIMEOUT_MS = 13500;
 var POP3_IDLE_SETTLE_MS = 2000;
 var POP3_SUCCESS_SETTLE_MS = 300;
 var POP3_MAIL_SETTLE_MS = 550;
@@ -14,6 +15,7 @@ var extMenu = null;
 var menuItem = null;
 var menuItemUuid = null;
 var activeOp = null;
+var autoPlaySimEnabled = true;
 
 function main() {
     installMenuItem();
@@ -520,6 +522,104 @@ function describePop3Error(code) {
     }
 }
 
+function isSimulationModeSafe() {
+    try {
+        var sim = ipc.simulation();
+        if (sim && typeof sim.isSimulationMode === "function") {
+            return Boolean(sim.isSimulationMode());
+        }
+    } catch (e) {
+        // Fallback to AppWindow check
+    }
+    try {
+        var app = ipc.appWindow();
+        if (app && typeof app.isSimulationMode === "function") {
+            return Boolean(app.isSimulationMode());
+        }
+    } catch (e2) {
+        // Ignore
+    }
+    return false;
+}
+
+function getOperationTimeoutMs() {
+    return isSimulationModeSafe() ? SIM_OP_TIMEOUT_MS : OP_TIMEOUT_MS;
+}
+
+function ensureSimulationAutoPlay() {
+    if (!autoPlaySimEnabled || !isSimulationModeSafe()) {
+        return;
+    }
+    try {
+        var app = ipc.appWindow();
+        if (!app || typeof app.getSimulationPanel !== "function") {
+            return;
+        }
+        var simPanel = app.getSimulationPanel();
+        if (!simPanel) {
+            return;
+        }
+        if (typeof simPanel.isPlaying === "function" && simPanel.isPlaying()) {
+            return;
+        }
+        if (typeof simPanel.play === "function") {
+            simPanel.play();
+            logDebug("SYS", "Simulation Mode aktif: otomatis menjalankan Auto Capture / Play.");
+        }
+    } catch (e) {
+        logDebug("WARN", "Auto-Play Simulation gagal (cek privilege Simulation): " + errMessage(e));
+    }
+}
+
+function setAutoPlaySim(enabled) {
+    autoPlaySimEnabled = Boolean(enabled);
+    logDebug("SYS", "Auto-Play Simulation: " + (autoPlaySimEnabled ? "ON" : "OFF"));
+    if (autoPlaySimEnabled && isSimulationModeSafe()) {
+        ensureSimulationAutoPlay();
+    }
+}
+
+function toggleSimulationMode() {
+    var nextSim = !isSimulationModeSafe();
+    var switched = false;
+    try {
+        var sim = ipc.simulation();
+        if (sim && typeof sim.setSimulationMode === "function") {
+            sim.setSimulationMode(nextSim);
+            switched = true;
+        }
+    } catch (e) {
+        switched = false;
+    }
+    if (!switched) {
+        try {
+            var app = ipc.appWindow();
+            var rs = app && typeof app.getRSSwitch === "function" ? app.getRSSwitch() : null;
+            if (rs) {
+                if (nextSim && typeof rs.showSimulationMode === "function") {
+                    rs.showSimulationMode();
+                    switched = true;
+                } else if (!nextSim && typeof rs.showRealtimeMode === "function") {
+                    rs.showRealtimeMode();
+                    switched = true;
+                }
+            }
+        } catch (e2) {
+            logDebug("ERR", "Gagal mengubah mode Realtime/Simulation (cek privilege Simulation): " + errMessage(e2));
+            return;
+        }
+    }
+    if (!switched) {
+        logDebug("WARN", "API pergantian Simulation Mode tidak tersedia (cek privilege Simulation & Change User Interface).");
+    } else {
+        logDebug("SYS", "Mode Packet Tracer diubah ke: " + (nextSim ? "Simulation" : "Realtime"));
+        if (nextSim && autoPlaySimEnabled) {
+            ensureSimulationAutoPlay();
+        }
+    }
+    requestMeta();
+}
+
 function collectMeta() {
     var ptVersion = "";
     var fileName = "";
@@ -566,7 +666,8 @@ function collectMeta() {
         file_name: fileName,
         device_count: deviceCount,
         mail_server_name: mailServerName,
-        mail_account_count: mailAccountCount
+        mail_account_count: mailAccountCount,
+        sim_mode: isSimulationModeSafe() ? "simulation" : "realtime"
     };
 }
 
@@ -724,6 +825,7 @@ function onBridgeCommand(rawJson) {
             return;
         }
         applyEmailUserConfig(emailUser, displayName, emailAddr, username, password, mailServer);
+        ensureSimulationAutoPlay();
         runPop3Receive(pop3Client, emailUser, deviceName, deviceIP, reqId);
         return;
     }
@@ -740,6 +842,7 @@ function onBridgeCommand(rawJson) {
             return;
         }
         applyEmailUserConfig(emailUser, displayName, emailAddr, username, password, mailServer);
+        ensureSimulationAutoPlay();
         runPop3Receive(pop3Client, emailUser, deviceName, deviceIP, reqId);
         return;
     }
@@ -756,6 +859,7 @@ function onBridgeCommand(rawJson) {
             return;
         }
         applyEmailUserConfig(emailUser, displayName, emailAddr, username, password, mailServer);
+        ensureSimulationAutoPlay();
         runSmtpSend(smtpClient, deviceName, deviceIP, reqId, emailAddr, trimStr(cmd.to).toLowerCase(), cmd.subject, cmd.body, password, mailServer);
         return;
     }
@@ -924,7 +1028,7 @@ function runPop3Receive(pop3Client, emailUser, deviceName, deviceIP, reqId) {
             // Ignore cancel failure
         }
         finish(false, "Timeout mengambil inbox POP3 dari SRV-MAIL");
-    }, OP_TIMEOUT_MS);
+    }, getOperationTimeoutMs());
 
     var started = true;
     try {
@@ -1029,7 +1133,7 @@ function runSmtpSend(smtpClient, deviceName, deviceIP, reqId, fromEmail, toEmail
             // Ignore cancel failure
         }
         finish(false, "Timeout mengirim email SMTP ke SRV-MAIL");
-    }, OP_TIMEOUT_MS);
+    }, getOperationTimeoutMs());
 
     var started = true;
     try {
@@ -1058,6 +1162,9 @@ if (typeof module !== "undefined" && module.exports) {
         openBridgeWindow: openBridgeWindow,
         requestMeta: requestMeta,
         runSelfTest: runSelfTest,
+        setAutoPlaySim: setAutoPlaySim,
+        toggleSimulationMode: toggleSimulationMode,
+        ensureSimulationAutoPlay: ensureSimulationAutoPlay,
         onBridgeCommand: onBridgeCommand,
         getDeviceIP: getDeviceIP,
         verifyAccountOnServer: verifyAccountOnServer,

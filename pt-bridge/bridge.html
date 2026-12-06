@@ -249,9 +249,14 @@
         <input type="checkbox" id="chk-autoconnect" checked>
         <span>Auto-reconnect jika terputus</span>
       </label>
+      <label class="check">
+        <input type="checkbox" id="chk-autoplay-sim" checked>
+        <span>Auto-Play Simulation</span>
+      </label>
     </div>
     <div class="btn-row">
       <button type="button" class="primary" id="btn-connect" disabled>Hubungkan</button>
+      <button type="button" id="btn-sim-mode" disabled>Mode: Realtime</button>
       <button type="button" id="btn-selftest" disabled>Cek Topologi PT</button>
       <button type="button" id="btn-clear-log">Bersihkan Log</button>
     </div>
@@ -287,6 +292,7 @@
   var KEY_URL = "bridge_url";
   var KEY_TOKEN = "bridge_token";
   var KEY_AUTO = "bridge_autoconnect";
+  var KEY_AUTO_PLAY_SIM = "bridge_autoplay_sim";
   var BACKOFF_STEPS = [1500, 3000, 5000, 10000];
   var MAX_LOGS = 100;
 
@@ -310,7 +316,9 @@
   var elUrl = document.getElementById("ws-url");
   var elToken = document.getElementById("ws-token");
   var elAuto = document.getElementById("chk-autoconnect");
+  var elAutoPlaySim = document.getElementById("chk-autoplay-sim");
   var elBtnConnect = document.getElementById("btn-connect");
+  var elBtnSimMode = document.getElementById("btn-sim-mode");
   var elBtnSelfTest = document.getElementById("btn-selftest");
   var elBtnToggleToken = document.getElementById("btn-toggle-token");
   var elBtnClearLog = document.getElementById("btn-clear-log");
@@ -398,6 +406,7 @@
       await window.$putData(KEY_URL, elUrl.value.trim() || DEFAULT_WS_URL);
       await window.$putData(KEY_TOKEN, elToken.value);
       await window.$putData(KEY_AUTO, elAuto.checked ? "1" : "0");
+      await window.$putData(KEY_AUTO_PLAY_SIM, elAutoPlaySim.checked ? "1" : "0");
     } catch (e) {
       appendLog("WARN", "Gagal menyimpan config Data Store: " + (e && e.message ? e.message : e));
     }
@@ -408,6 +417,7 @@
       var savedUrl = await window.$getData(KEY_URL);
       var savedToken = await window.$getData(KEY_TOKEN);
       var savedAuto = await window.$getData(KEY_AUTO);
+      var savedAutoPlaySim = await window.$getData(KEY_AUTO_PLAY_SIM);
       if (savedUrl) {
         elUrl.value = savedUrl;
       }
@@ -416,6 +426,9 @@
       }
       if (savedAuto !== null && savedAuto !== undefined) {
         elAuto.checked = savedAuto !== "0";
+      }
+      if (savedAutoPlaySim !== null && savedAutoPlaySim !== undefined) {
+        elAutoPlaySim.checked = savedAutoPlaySim !== "0";
       }
     } catch (e) {
       appendLog("WARN", "Gagal membaca config Data Store: " + (e && e.message ? e.message : e));
@@ -615,9 +628,12 @@
       return;
     }
     currentMeta = meta;
+    var modeLabel = meta.sim_mode === "simulation" ? "Simulation" : "Realtime";
     elPtMeta.textContent = "PT " + (meta.pt_version || "?") +
       " | File: " + (meta.file_name || "(belum disimpan)") +
-      " | Devices: " + (meta.device_count || 0);
+      " | Devices: " + (meta.device_count || 0) +
+      " | " + modeLabel;
+    elBtnSimMode.textContent = "Mode: " + modeLabel;
     elSrvMeta.textContent = meta.mail_server_name
       ? ("Mail Server: " + meta.mail_server_name + " (" + (meta.mail_account_count || 0) + " akun)")
       : "Mail Server: tidak ditemukan di topologi aktif";
@@ -652,6 +668,13 @@
     }
   });
 
+  elBtnSimMode.addEventListener("click", function () {
+    if (!apiReady) {
+      return;
+    }
+    window.$se("toggleSimulationMode");
+  });
+
   elBtnSelfTest.addEventListener("click", function () {
     if (!apiReady) {
       return;
@@ -666,13 +689,21 @@
   elUrl.addEventListener("change", saveConfig);
   elToken.addEventListener("change", saveConfig);
   elAuto.addEventListener("change", saveConfig);
+  elAutoPlaySim.addEventListener("change", function () {
+    saveConfig();
+    if (apiReady) {
+      window.$se("setAutoPlaySim", elAutoPlaySim.checked);
+    }
+  });
 
   async function initWhenApiReady() {
     apiReady = true;
     elBtnConnect.disabled = false;
+    elBtnSimMode.disabled = false;
     elBtnSelfTest.disabled = false;
     await loadConfig();
     appendLog("SYS", "PT WebView API siap.");
+    window.$se("setAutoPlaySim", elAutoPlaySim.checked);
     window.$se("requestMeta");
 
     if (elAuto.checked && elUrl.value.trim() && elToken.value.trim()) {

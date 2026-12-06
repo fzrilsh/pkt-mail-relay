@@ -249,6 +249,18 @@ function createMockPTEnv() {
         "PC-302": pcNoDhcp
     };
 
+    let simMode = false;
+    let simPlaying = false;
+    let simPlayCalls = 0;
+
+    const mockSimPanel = {
+        isPlaying() { return simPlaying; },
+        play() {
+            simPlaying = !simPlaying;
+            simPlayCalls += 1;
+        }
+    };
+
     globalThis.ipc = {
         appWindow() {
             return {
@@ -265,7 +277,19 @@ function createMockPTEnv() {
                 },
                 getWebViewManager() {
                     return globalThis.webViewManager;
+                },
+                getSimulationPanel() {
+                    return mockSimPanel;
+                },
+                isSimulationMode() {
+                    return simMode;
                 }
+            };
+        },
+        simulation() {
+            return {
+                isSimulationMode() { return simMode; },
+                setSimulationMode(v) { simMode = Boolean(v); }
             };
         },
         network() {
@@ -299,6 +323,8 @@ function createMockPTEnv() {
         mockExtMenu,
         pc301,
         pcNoDhcp,
+        getSimState: () => ({ simMode, simPlaying, simPlayCalls }),
+        setSimState: (mode, playing) => { simMode = mode; simPlaying = playing; },
         isMenuRemoved: () => menuRemoved,
         isWebViewClosed: () => webViewClosed
     };
@@ -618,6 +644,62 @@ test("receive_mail handles idle empty inbox settle and POP3 auth error code 3", 
     const errRes = env.results.find((r) => r.request_id === "req-recv-err3");
     assert.equal(errRes.ok, false);
     assert.match(errRes.error, /Login POP3 ditolak/);
+
+    env.bridge.cleanUp();
+});
+
+test("simulation mode toggle and Auto-Play Simulation behavior work cleanly", async () => {
+    const env = createMockPTEnv();
+    env.bridge.main();
+
+    assert.equal(env.bridge.requestMeta().sim_mode, "realtime");
+
+    // Toggle to simulation mode triggers Auto-Play automatically
+    env.bridge.toggleSimulationMode();
+    assert.deepEqual(env.getSimState(), { simMode: true, simPlaying: true, simPlayCalls: 1 });
+    assert.equal(env.metas.at(-1).sim_mode, "simulation");
+
+    // If paused in simulation mode, incoming send_mail triggers simPanel.play()
+    env.setSimState(true, false);
+    env.pc301._setSmtpHook(({ events }) => {
+        setTimeout(() => events.mailSent({}, { responseType: 2 }), 15);
+    });
+    env.bridge.onBridgeCommand(JSON.stringify({
+        type: "command",
+        request_id: "req-sim-autoplay",
+        action: "send_mail",
+        device: "PC-301",
+        email: "fazril.hillaby@binus.ac.id",
+        username: "fazril.hillaby",
+        password: "rahasia123",
+        mail_server: "mail.binus.ac.id",
+        to: "rooney.liu@binus.ac.id",
+        subject: "Sim Test",
+        body: "Body"
+    }));
+    await waitFor(() => env.results.some((r) => r.request_id === "req-sim-autoplay"));
+    assert.equal(env.getSimState().simPlaying, true);
+    assert.equal(env.getSimState().simPlayCalls, 2);
+
+    // Disabling Auto-Play Simulation prevents triggering play()
+    env.bridge.setAutoPlaySim(false);
+    env.setSimState(true, false);
+    env.bridge.onBridgeCommand(JSON.stringify({
+        type: "command",
+        request_id: "req-sim-noautoplay",
+        action: "send_mail",
+        device: "PC-301",
+        email: "fazril.hillaby@binus.ac.id",
+        username: "fazril.hillaby",
+        password: "rahasia123",
+        mail_server: "mail.binus.ac.id",
+        to: "rooney.liu@binus.ac.id",
+        subject: "Sim Test 2",
+        body: "Body"
+    }));
+    await waitFor(() => env.results.some((r) => r.request_id === "req-sim-noautoplay"));
+    assert.equal(env.getSimState().simPlaying, false);
+    assert.equal(env.getSimState().simPlayCalls, 2);
 
     env.bridge.cleanUp();
 });
