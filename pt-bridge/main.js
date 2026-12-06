@@ -7,6 +7,7 @@ var DEFAULT_MAIL_SERVER = "mail.binus.ac.id";
 var OP_TIMEOUT_MS = 11000;
 var SIM_OP_TIMEOUT_MS = 13500;
 var POP3_IDLE_SETTLE_MS = 2000;
+var SIM_POP3_IDLE_SETTLE_MS = 6000;
 var POP3_SUCCESS_SETTLE_MS = 300;
 var POP3_MAIL_SETTLE_MS = 550;
 
@@ -16,6 +17,7 @@ var menuItem = null;
 var menuItemUuid = null;
 var activeOp = null;
 var autoPlaySimEnabled = true;
+var userInboxCache = {};
 
 function main() {
     installMenuItem();
@@ -456,6 +458,102 @@ function readMailBox(emailUser) {
     return items;
 }
 
+function mailFingerprint(item) {
+    return [
+        String(item.from || ""),
+        String(item.to || ""),
+        String(item.subject || ""),
+        String(item.date || ""),
+        String(item.time || ""),
+        String(item.body || "")
+    ].join("|");
+}
+
+function addMailToUserCache(emailAddr, mailItem) {
+    var key = trimStr(emailAddr).toLowerCase();
+    if (!key || !mailItem) {
+        return;
+    }
+    if (!userInboxCache[key]) {
+        userInboxCache[key] = [];
+    }
+    var list = userInboxCache[key];
+    var fp = mailFingerprint(mailItem);
+    for (var i = 0; i < list.length; i++) {
+        if (mailFingerprint(list[i]) === fp) {
+            return;
+        }
+    }
+    list.push({
+        index: list.length,
+        from: String(mailItem.from || ""),
+        to: String(mailItem.to || key),
+        subject: String(mailItem.subject || ""),
+        body: String(mailItem.body || ""),
+        date: String(mailItem.date || ""),
+        time: String(mailItem.time || "")
+    });
+}
+
+function getMergedInbox(emailUser, emailAddr) {
+    var key = trimStr(emailAddr).toLowerCase();
+    var boxMails = readMailBox(emailUser);
+    var cached = (key && userInboxCache[key]) ? userInboxCache[key] : [];
+    var merged = [];
+    var seen = {};
+
+    function pushUnique(m) {
+        var copy = {
+            index: merged.length,
+            from: String(m.from || ""),
+            to: String(m.to || key),
+            subject: String(m.subject || ""),
+            body: String(m.body || ""),
+            date: String(m.date || ""),
+            time: String(m.time || "")
+        };
+        var fp = mailFingerprint(copy);
+        if (seen[fp]) {
+            return;
+        }
+        seen[fp] = true;
+        merged.push(copy);
+    }
+
+    var i;
+    for (i = 0; i < cached.length; i++) {
+        pushUnique(cached[i]);
+    }
+    for (i = 0; i < boxMails.length; i++) {
+        pushUnique(boxMails[i]);
+    }
+    return merged;
+}
+
+function parsePop3MailEvent(args, recipientEmail) {
+    if (!args || typeof args !== "object") {
+        return null;
+    }
+    var sender = trimStr(args.sender || args.from || "");
+    var subject = String(args.subject !== undefined && args.subject !== null ? args.subject : "");
+    var rawDate = String(args.dateTime !== undefined && args.dateTime !== null ? args.dateTime : "");
+    var body = String(args.body !== undefined && args.body !== null ? args.body : (args.content || ""));
+
+    if (!sender && !subject && !body) {
+        return null;
+    }
+    var dt = splitDateTime(rawDate);
+    return {
+        index: 0,
+        from: sender,
+        to: trimStr(recipientEmail).toLowerCase(),
+        subject: subject,
+        body: body,
+        date: dt.date,
+        time: dt.time
+    };
+}
+
 function extractResponseCode(args) {
     if (typeof args === "number") {
         return args;
@@ -826,7 +924,7 @@ function onBridgeCommand(rawJson) {
         }
         applyEmailUserConfig(emailUser, displayName, emailAddr, username, password, mailServer);
         ensureSimulationAutoPlay();
-        runPop3Receive(pop3Client, emailUser, deviceName, deviceIP, reqId);
+        runPop3Receive(pop3Client, emailUser, emailAddr, deviceName, deviceIP, reqId);
         return;
     }
 
@@ -843,7 +941,7 @@ function onBridgeCommand(rawJson) {
         }
         applyEmailUserConfig(emailUser, displayName, emailAddr, username, password, mailServer);
         ensureSimulationAutoPlay();
-        runPop3Receive(pop3Client, emailUser, deviceName, deviceIP, reqId);
+        runPop3Receive(pop3Client, emailUser, emailAddr, deviceName, deviceIP, reqId);
         return;
     }
 
@@ -896,11 +994,12 @@ function applyEmailUserConfig(emailUser, displayName, emailAddr, username, passw
     emailUser.setPassword(password);
 }
 
-function runPop3Receive(pop3Client, emailUser, deviceName, deviceIP, reqId) {
+function runPop3Receive(pop3Client, emailUser, emailAddr, deviceName, deviceIP, reqId) {
     var done = false;
     var hardTimer = null;
     var settleTimer = null;
     var idleTimer = null;
+    var idleSettleMs = isSimulationModeSafe() ? SIM_POP3_IDLE_SETTLE_MS : POP3_IDLE_SETTLE_MS;
 
     function clearTimers() {
         if (hardTimer !== null) {
@@ -938,7 +1037,7 @@ function runPop3Receive(pop3Client, emailUser, deviceName, deviceIP, reqId) {
                 ok: true,
                 device: deviceName,
                 device_ip: deviceIP,
-                mails: readMailBox(emailUser)
+                mails: getMergedInbox(emailUser, emailAddr)
             });
         } else {
             sendResult({
@@ -967,7 +1066,18 @@ function runPop3Receive(pop3Client, emailUser, deviceName, deviceIP, reqId) {
         }, delayMs);
     }
 
-    function onMailReceived() {
+    function onMailReceived(src, args) {
+        var parsed = parsePop3MailEvent(args, emailAddr);
+        if (parsed) {
+            addMailToUserCache(emailAddr, parsed);
+            logDebug("SYS", "POP3 mail diterima untuk " + emailAddr + " dari " + (parsed.from || "-") + ": " + (parsed.subject || "(Tanpa Subjek)"));
+        } else {
+            try {
+                logDebug("WARN", "POP3 mailReceived tanpa field standar: " + JSON.stringify(args));
+            } catch (e) {
+                // Ignore stringify failure
+            }
+        }
         scheduleSettle(POP3_MAIL_SETTLE_MS);
     }
 
@@ -1017,7 +1127,7 @@ function runPop3Receive(pop3Client, emailUser, deviceName, deviceIP, reqId) {
 
     idleTimer = setTimeout(function () {
         finish(true, "");
-    }, POP3_IDLE_SETTLE_MS);
+    }, idleSettleMs);
 
     hardTimer = setTimeout(function () {
         try {
@@ -1169,6 +1279,8 @@ if (typeof module !== "undefined" && module.exports) {
         getDeviceIP: getDeviceIP,
         verifyAccountOnServer: verifyAccountOnServer,
         readMailBox: readMailBox,
+        parsePop3MailEvent: parsePop3MailEvent,
+        getMergedInbox: getMergedInbox,
         clearMailBox: clearMailBox,
         describeSmtpError: describeSmtpError,
         describePop3Error: describePop3Error

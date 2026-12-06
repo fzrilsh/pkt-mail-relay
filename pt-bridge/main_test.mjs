@@ -703,3 +703,87 @@ test("simulation mode toggle and Auto-Play Simulation behavior work cleanly", as
 
     env.bridge.cleanUp();
 });
+
+test("real PT getMailIpc() emits mailReceived without populating MailBox and caches inbox per user", async () => {
+    const env = createMockPTEnv();
+    env.bridge.main();
+
+    // First pull: simulate real PT 8.2.2 getMailIpc() where MailBox remains untouched
+    // and only Ipc::Event::mailReceived carries sender, subject, dateTime, body.
+    env.pc301._setPop3Hook(({ events }) => {
+        setTimeout(() => {
+            events.mailReceived({}, {
+                sender: "sam.nixon@binus.ac.id",
+                subject: "test cok",
+                dateTime: "Sun Dec 6 2026 23:39:44",
+                body: "halo bro"
+            });
+        }, 20);
+    });
+
+    env.bridge.onBridgeCommand(JSON.stringify({
+        type: "command",
+        request_id: "req-ipc-event-1",
+        action: "receive_mail",
+        device: "PC-301",
+        name: "fazril.hillaby",
+        email: "fazril.hillaby@binus.ac.id",
+        username: "fazril.hillaby",
+        password: "rahasia123",
+        mail_server: "mail.binus.ac.id"
+    }));
+
+    await waitFor(() => env.results.some((r) => r.request_id === "req-ipc-event-1"));
+    const first = env.results.find((r) => r.request_id === "req-ipc-event-1");
+    assert.equal(first.ok, true);
+    assert.deepEqual(first.mails, [
+        {
+            index: 0,
+            from: "sam.nixon@binus.ac.id",
+            to: "fazril.hillaby@binus.ac.id",
+            subject: "test cok",
+            body: "halo bro",
+            date: "Sun Dec 6 2026",
+            time: "23:39:44"
+        }
+    ]);
+
+    // Second pull for same user: SRV-MAIL already deleted server copy via POP3, so PT emits nothing.
+    // Bridge must still return the cached mail for fazril.hillaby@binus.ac.id.
+    env.pc301._setPop3Hook(() => {});
+    env.bridge.onBridgeCommand(JSON.stringify({
+        type: "command",
+        request_id: "req-ipc-event-2",
+        action: "receive_mail",
+        device: "PC-301",
+        name: "fazril.hillaby",
+        email: "fazril.hillaby@binus.ac.id",
+        username: "fazril.hillaby",
+        password: "rahasia123",
+        mail_server: "mail.binus.ac.id"
+    }));
+    await waitFor(() => env.results.some((r) => r.request_id === "req-ipc-event-2"), 3500);
+    const second = env.results.find((r) => r.request_id === "req-ipc-event-2");
+    assert.equal(second.ok, true);
+    assert.equal(second.mails.length, 1);
+    assert.equal(second.mails[0].subject, "test cok");
+
+    // Different user on same PC must NOT see fazril's cached mails
+    env.bridge.onBridgeCommand(JSON.stringify({
+        type: "command",
+        request_id: "req-ipc-event-3",
+        action: "receive_mail",
+        device: "PC-301",
+        name: "rooney.liu",
+        email: "rooney.liu@binus.ac.id",
+        username: "rooney.liu",
+        password: "pass456",
+        mail_server: "mail.binus.ac.id"
+    }));
+    await waitFor(() => env.results.some((r) => r.request_id === "req-ipc-event-3"), 3500);
+    const third = env.results.find((r) => r.request_id === "req-ipc-event-3");
+    assert.equal(third.ok, true);
+    assert.deepEqual(third.mails, []);
+
+    env.bridge.cleanUp();
+});
