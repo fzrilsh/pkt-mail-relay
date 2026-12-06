@@ -74,7 +74,11 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("POST /api/admin/release", s.handleAdminRelease)
 
 	s.mux.HandleFunc("GET /monitor", s.serveFile("monitor.html", "text/html; charset=utf-8"))
-	s.mux.Handle("GET /", http.FileServer(http.FS(s.webFS)))
+	fileServer := http.FileServer(http.FS(s.webFS))
+	s.mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+		fileServer.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) serveFile(name, contentType string) http.HandlerFunc {
@@ -85,6 +89,7 @@ func (s *Server) serveFile(name, contentType string) http.HandlerFunc {
 			return
 		}
 		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 		_, _ = w.Write(data)
 	}
 }

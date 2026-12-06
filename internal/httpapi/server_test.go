@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -92,8 +93,8 @@ func TestHealthzSlotsAndAdminGuards(t *testing.T) {
 		t.Fatalf("expected 401 for bad admin token, got %d", aresp.StatusCode)
 	}
 
-	// Embedded UI routes serve HTML
-	for _, path := range []string{"/", "/monitor"} {
+	// Embedded UI routes and static assets serve with no-cache headers
+	for _, path := range []string{"/", "/monitor", "/styles.css", "/app.js"} {
 		r, err := http.Get(ts.URL + path)
 		if err != nil {
 			t.Fatal(err)
@@ -101,6 +102,10 @@ func TestHealthzSlotsAndAdminGuards(t *testing.T) {
 		_ = r.Body.Close()
 		if r.StatusCode != http.StatusOK {
 			t.Fatalf("expected 200 on %s, got %d", path, r.StatusCode)
+		}
+		cc := r.Header.Get("Cache-Control")
+		if !strings.Contains(cc, "no-cache") {
+			t.Fatalf("expected no-cache Cache-Control on %s, got %q", path, cc)
 		}
 	}
 }
