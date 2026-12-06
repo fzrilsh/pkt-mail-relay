@@ -11,9 +11,9 @@
     selectedDevice: null,
     mails: [],
     currentMail: null,
+    openGroups: new Set(),
   };
 
-  const ptBadge = document.getElementById("pt-badge");
   const statAvail = document.getElementById("stat-available");
   const statTotal = document.getElementById("stat-total");
   const statQueue = document.getElementById("stat-queue");
@@ -113,8 +113,6 @@
 
   function setBridgeUI(connected, info, queueDepth) {
     state.ptConnected = Boolean(connected);
-    ptBadge.textContent = connected ? "Cisco Bridge Online" : "Bridge Offline";
-    ptBadge.className = "pill " + (connected ? "pill-online" : "pill-offline");
     if (typeof queueDepth === "number") {
       statQueue.textContent = String(queueDepth);
     }
@@ -164,62 +162,118 @@
     }
 
     for (const grp of groups.values()) {
-      const sec = document.createElement("section");
-      sec.className = "room-group";
+      const readyCount = grp.items.filter((s) => s.status === "available").length;
+      const totalCount = grp.items.length;
 
-      const head = document.createElement("div");
-      head.className = "room-header";
+      const det = document.createElement("details");
+      det.className = "room-group";
+      if (q.length > 0 || state.openGroups.has(grp.title)) {
+        det.open = true;
+      }
+      det.addEventListener("toggle", () => {
+        if (q.length > 0) return;
+        if (det.open) {
+          state.openGroups.add(grp.title);
+        } else {
+          state.openGroups.delete(grp.title);
+        }
+      });
 
-      const h3 = document.createElement("h2");
-      h3.className = "room-title";
-      h3.textContent = grp.title;
+      const summary = document.createElement("summary");
+      summary.className = "room-summary";
+
+      const left = document.createElement("div");
+      left.className = "room-summary-left";
+
+      const titleWrap = document.createElement("div");
+      titleWrap.className = "room-title-wrap";
+
+      const titleSpan = document.createElement("span");
+      titleSpan.className = "room-title";
+      titleSpan.textContent = grp.title;
 
       const sub = document.createElement("span");
       sub.className = "room-subnet";
       sub.textContent = "Subnet " + grp.subnet;
 
-      head.append(h3, sub);
-      sec.appendChild(head);
+      titleWrap.append(titleSpan, sub);
+      left.appendChild(titleWrap);
+
+      const readyPill = document.createElement("span");
+      readyPill.className = "room-ready-pill " + (readyCount > 0 ? "has-ready" : "full");
+      readyPill.textContent = readyCount + " / " + totalCount + " Ready";
+
+      summary.append(left, readyPill);
+      det.appendChild(summary);
 
       const grid = document.createElement("div");
       grid.className = "slot-grid";
 
       for (const slot of grp.items) {
         const isMine = state.activeSlot && state.activeSlot.id === slot.id;
+        const isLaptop = slot.type === "Laptop";
+
         const btn = document.createElement("button");
         btn.type = "button";
-        btn.className = "slot-btn " + (isMine ? "mine" : slot.status);
+        btn.className =
+          "pc-card " + (isLaptop ? "is-laptop " : "") + (isMine ? "mine" : slot.status);
         btn.disabled = slot.status === "claimed" && !isMine;
 
-        const top = document.createElement("div");
-        top.className = "slot-top";
+        const bezel = document.createElement("div");
+        bezel.className = "pc-bezel";
+
+        const screen = document.createElement("div");
+        screen.className = "pc-screen";
 
         const idSpan = document.createElement("span");
         idSpan.className = "slot-id";
         idSpan.textContent = slot.id;
 
         const badge = document.createElement("span");
-        badge.className = "slot-badge " + (slot.status === "available" ? "badge-free" : "badge-busy");
-        badge.textContent = isMine ? "PC Saya" : slot.status === "available" ? "Kosong" : "Dipakai";
+        badge.className =
+          "slot-badge " + (slot.status === "available" ? "badge-free" : "badge-busy");
+        badge.textContent = isMine ? "PC Saya" : slot.status === "available" ? "Ready" : "Dipakai";
 
-        top.append(idSpan, badge);
+        screen.append(idSpan, badge);
 
-        const meta = document.createElement("div");
-        meta.className = "slot-sub";
-        if (slot.status === "claimed") {
-          meta.textContent = slot.email || slot.holder_name || "Aktif";
+        const led = document.createElement("div");
+        led.className = "pc-led";
+        led.setAttribute("aria-hidden", "true");
+
+        bezel.append(screen, led);
+        btn.appendChild(bezel);
+
+        if (isLaptop) {
+          const lapBase = document.createElement("div");
+          lapBase.className = "laptop-base";
+          lapBase.setAttribute("aria-hidden", "true");
+          btn.appendChild(lapBase);
         } else {
-          meta.textContent = slot.type + " - " + (slot.note || "Siap");
+          const neck = document.createElement("div");
+          neck.className = "pc-neck";
+          neck.setAttribute("aria-hidden", "true");
+          const base = document.createElement("div");
+          base.className = "pc-base";
+          base.setAttribute("aria-hidden", "true");
+          btn.append(neck, base);
         }
 
-        btn.append(top, meta);
+        const cap = document.createElement("span");
+        cap.className = "pc-caption";
+        if (slot.status === "claimed") {
+          cap.textContent = slot.email || slot.holder_name || "Aktif";
+        } else {
+          cap.textContent = slot.note || slot.type;
+        }
+        btn.appendChild(cap);
+
         if (slot.status === "available") {
           btn.addEventListener("click", () => openLoginModal(slot));
         }
         grid.appendChild(btn);
       }
-      sec.appendChild(grid);
-      roomsContainer.appendChild(sec);
+      det.appendChild(grid);
+      roomsContainer.appendChild(det);
     }
   }
 
